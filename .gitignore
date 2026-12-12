@@ -1,0 +1,10 @@
+.env
+.venv/
+log.txt
+agent-trace/
+code.zip
+chat_transcript.zip
+agent-trace.zip
+output.csv
+submission-stage/
+__pycache__/
