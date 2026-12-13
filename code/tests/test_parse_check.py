@@ -29,7 +29,7 @@ from core.trace import CaseTrace  # noqa: E402
 from data.store import DEFAULT_DATASET, DataStore  # noqa: E402
 from skills.evidence import skill as evidence  # noqa: E402
 from skills.parse_request import skill as parser  # noqa: E402
-from skills.parse_request.schema import Closure, Intent  # noqa: E402
+from skills.parse_request.schema import Closure, Intent, TestPricing  # noqa: E402
 
 failures: list[str] = []
 
@@ -164,12 +164,36 @@ def main() -> int:
               and ("parse_unnamed_market" in codes(tr.issues)) == (not kept),
               f"{cid}: market {market!r} kept={out.markets_to_book}, issues {tr.issues}, expected kept={kept}")
 
+    # test pricing re-quote (c637): a real quote that misses the number is widened, not nulled
+    req = reqs["case_637"]
+    pack = evidence.run(req, store, CaseTrace("case_637"))
+    tp = dict(media_per_arm_usd=None, min_media_per_arm_usd=25.0, one_time_fees_usd=[], arms=2,
+              price_in_missing_source=False)
+    for quote, want in [("two-arm verification-message test", 25.0),   # real, misses $25: widened
+                        ("$25-per-arm minimum", 25.0),                 # real, holds $25: untouched
+                        ("a test at $25 per arm", 25.0)]:              # not real, $25 written: re-quoted
+        tr = CaseTrace("case_637")
+        out = parser.check(intent(test_pricing=TestPricing(quote=quote, **tp)), pack, tr)
+        got = out.test_pricing
+        check(got is not None and got.min_media_per_arm_usd == want and "$25-per-arm" in got.quote
+              and "parse_unstated_number" not in codes(tr.issues),
+              f"case_637: quote {quote!r} -> {got}, issues {tr.issues}")
+        if quote == "two-arm verification-message test" and got:
+            check(quote in got.quote, f"case_637: widened quote lost the model's words: {got.quote!r}")
+    tr = CaseTrace("case_637")   # a price written nowhere is still nulled
+    out = parser.check(intent(test_pricing=TestPricing(quote="two-arm verification-message test",
+                                                       **{**tp, "min_media_per_arm_usd": 40.0})), pack, tr)
+    check(out.test_pricing is not None and out.test_pricing.min_media_per_arm_usd is None
+          and "parse_unstated_number" in codes(tr.issues),
+          f"case_637: unwritten $40 kept: {out.test_pricing}, {tr.issues}")
+
     if failures:
         print(f"FAIL: {len(failures)} problem(s)")
         for f in failures:
             print("  -", f)
         return 1
-    print("PASS: schema strict, step 6 rule texts present, check() closures on c04, c19, c23, c35, market naming on 6 cases")
+    print("PASS: schema strict, step 6 rule texts present, check() closures on c04, c19, c23, c35, market naming on 6 cases, "
+          "test-pricing re-quote on c637")
     return 0
 
 

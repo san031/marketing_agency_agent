@@ -12,12 +12,13 @@ Checks (each drop is a trace issue with its code):
                            a recommendation or proposed test is dropped
   compose_unknown_id       an ad, segment, comparison or source ID not in the
                            input -> that item is dropped
-  compose_bad_reference    a segment not of that ad, or a copy line not in
-                           that ad's copy -> the recommendation is dropped
+  compose_bad_reference    a segment not of that ad, a copy line not in that
+                           ad's copy, or an image detail not among that ad's
+                           saved details -> the recommendation is dropped
 
 Python adds, never the model:
-  * a recommendation's `reference` (the segment's start-end, or the copy line)
-    and `source_id`, plus an evidence ref for it;
+  * a recommendation's `reference` (the segment's start-end, the copy line, or
+    the image detail) and `source_id`, plus an evidence ref for it;
   * a proposed test's status, null comparison_id and cost fields (RULES.md #16):
     estimated_cost_usd = arms x per-arm price + one-time fees,
     available_for_test_usd = the unallocated budget, fits_budget. With a result
@@ -37,6 +38,7 @@ from core.llm import LLMClient, UsageMeter, call_stage
 from core.trace import CaseTrace
 from skills.compose_plan.schema import Composition
 from skills.compose_plan.template import num
+from skills.creative_inspect.skill import tags_for
 from skills.metrics_allocation.skill import ab_results
 
 if TYPE_CHECKING:
@@ -104,6 +106,7 @@ def build_input(pack: EvidencePack, metrics: MetricsResult, alloc: AllocationRes
     r = pack.request
     scopes = {s.scope_id: s for s in pack.scopes}
     seg_ad = _segment_ad(pack)
+    seen_tags = tags_for(pack)   # Creative Inspector, read from tags.json; empty if not saved
     tests = []
     for cmp in ab_results(pack):
         rec = cmp["records"][-1]
@@ -148,12 +151,17 @@ def build_input(pack: EvidencePack, metrics: MetricsResult, alloc: AllocationRes
                        for p in metrics.pairs],
         "completed_tests": tests,
         "test_cost": test_cost(intent, alloc),
-        "ads": [{"ad_id": a.ad_id, "copy": a.ad_copy, "cta": a.cta, "media": _media(a.media_path)}
+        **({"test_conditions": conds} if (conds := test_conditions(intent, pack)) else {}),
+        "ads": [{"ad_id": a.ad_id, "copy": a.ad_copy, "cta": a.cta, "media": _media(a.media_path),
+                 **({"image_shows": seen_tags["images"][a.ad_id]} if a.ad_id in seen_tags["images"] else {})}
                 for a in pack.ads],
         "video_segments": [{"segment_id": v.segment_report_id, "ad_id": seg_ad.get(v.segment_report_id),
                             "start": _ms(v.segment_start_ms), "end": _ms(v.segment_end_ms),
                             "playbacks_at_start": v.playbacks_at_start, "playbacks_at_end": v.playbacks_at_end,
-                            "cta_clicks": v.cta_clicks} for v in pack.video_segments],
+                            "cta_clicks": v.cta_clicks,
+                            **({"shows": seen_tags["segments"][v.segment_report_id]}
+                               if v.segment_report_id in seen_tags["segments"] else {})}
+                           for v in pack.video_segments],
         "brief": pack.brief.text if pack.brief else None,
         "template_rationale": row.rationale,
     }
@@ -231,6 +239,16 @@ def check(comp: Composition, pack: EvidencePack, row: CaseResult, model_input: s
                 continue
             out["reference"] = line
             refs.append({"source_id": ad.ad_id, "detail": f"{ad.ad_id} copy: {line}"})
+        elif c.reference_kind == "image_detail":
+            shown = tags_for(pack)["images"].get(c.ad_variant_id or "", {}).get("details", [])
+            detail = (c.image_detail or "").strip()
+            if detail not in shown:
+                trace.issue("compose_bad_reference", f"{where}: image detail {detail!r} is not a saved detail "
+                                                     f"of {c.ad_variant_id}; dropped")
+                continue
+            out["reference"] = detail
+            refs.append({"source_id": c.ad_variant_id, "detail": f"{c.ad_variant_id} image (read by the "
+                                                                 f"Creative Inspector): {detail}"})
         if c.reason:
             out["reason"] = c.reason
         recs.append(out)
@@ -247,20 +265,11 @@ def check(comp: Composition, pack: EvidencePack, row: CaseResult, model_input: s
             by_id[f.comparison_id]["finding"] = f.finding
 
     # proposed tests: Python adds status, null comparison_id and the cost fields
-    cost = test_cost(intent, alloc)
     for i, t in enumerate(comp.proposed_tests):
         where = f"proposed_tests[{i}]"
         if bad_numbers(where, " ".join(t.arms + t.varied + t.held_fixed + [t.decision_rule])):
             continue
-        out = {"status": "proposed", "comparison_id": None, "arms": t.arms, "varied": t.varied,
-               "held_fixed": t.held_fixed, "decision_rule": t.decision_rule}
-        if cost and cost.get("price_given"):
-            out.update(estimated_cost_usd=num(cost["estimated_cost_usd"]),
-                       available_for_test_usd=num(cost["available_for_test_usd"]),
-                       fits_budget=cost["fits_budget"])
-        if intent is not None and intent.result_deadline is not None and intent.result_deadline.date:
-            out["fits_deadline"] = None   # no delivery/reporting times in the evidence (user decision)
-        comparisons.append(out)
+        comparisons.append(proposed_test(t.arms, t.varied, t.held_fixed, t.decision_rule, intent, alloc))
 
     # extra refs
     seen = {(x["source_id"], x["detail"]) for x in refs}
@@ -281,6 +290,98 @@ def check(comp: Composition, pack: EvidencePack, row: CaseResult, model_input: s
                                   "evidence_refs": refs, "rationale": rationale})
 
 
+def proposed_test(arms: list[str], varied: list[str], held_fixed: list[str], decision_rule: str,
+                  intent: "Intent | None", alloc: AllocationResult) -> dict:
+    """A proposed test row: status, null comparison_id, and the cost fields from Python (RULES.md #16)."""
+    out = {"status": "proposed", "comparison_id": None, "arms": arms, "varied": varied,
+           "held_fixed": held_fixed, "decision_rule": decision_rule}
+    cost = test_cost(intent, alloc)
+    if cost and cost.get("price_given"):
+        out.update(estimated_cost_usd=num(cost["estimated_cost_usd"]),
+                   available_for_test_usd=num(cost["available_for_test_usd"]),
+                   fits_budget=cost["fits_budget"])
+    if intent is not None and intent.result_deadline is not None and intent.result_deadline.date:
+        out["fits_deadline"] = None   # no delivery/reporting times in the evidence (COMPROMISES S11-C2)
+    return out
+
+
+# ---------------------------------------------------------------- tests the question allows only on a condition
+
+_SETTLED_ZERO = re.compile(r"settled count of zero", re.I)
+
+
+def test_conditions(intent: "Intent | None", pack: EvidencePack) -> list[dict]:
+    """Conditions the question puts on a follow-up test, decided in Python from the reports.
+
+    Only one wording occurs in the data (20 graded cases): "Recommend a follow-up creative
+    test for ad_X only if the current cohort has a settled count of zero". It is met when,
+    for every delivery of ad_X in the case's eligible scopes, the latest outcome report for
+    the success event by as_of has a count of 0 and has settled (no settles_on after as_of).
+    The metrics cannot say this: a zero count makes cost per outcome unavailable. Other
+    test_only_if wordings are left to the model."""
+    out = []
+    r = pack.request
+    eligible = {s.scope_id for s in pack.scopes if s.eligible == 1}
+    for c in (intent.conditions if intent is not None else []):
+        if c.kind != "test_only_if" or not _SETTLED_ZERO.search(c.quote):
+            continue
+        for ad in c.ad_ids:
+            dls = [d for d in pack.deliveries if d.ad_id == ad and d.scope_id in eligible]
+            met, why = True, f"{ad}'s count is a settled zero by as_of {r.as_of}"
+            if not dls:
+                met, why = False, f"{ad} has no delivery in this case's eligible scopes"
+            for d in dls:
+                reps = [o for o in pack.outcomes if o.delivery_id == d.delivery_id
+                        and o.event == r.success_event and o.stage == "outcome"]
+                last = max(reps, key=lambda o: (o.reported_on, o.report_id)) if reps else None
+                if last is None:
+                    met, why = False, f"{ad} has no outcome report for {d.delivery_id} by as_of"
+                elif last.count is None or (last.settles_on and last.settles_on > r.as_of):
+                    met, why = False, (f"{ad}'s count is still pending ({last.report_id}"
+                                       + (f", settles {last.settles_on}" if last.settles_on else "") + ")")
+                elif last.count > 0:
+                    met, why = False, f"{ad} has {last.count} confirmed outcomes ({last.report_id}), not zero"
+                if not met:
+                    break
+            out.append({"ad_id": ad, "condition": c.quote, "met": met, "why": why})
+    return out
+
+
+def apply_test_conditions(row: CaseResult, template_rationale: str, intent: "Intent | None",
+                          pack: EvidencePack, alloc: AllocationResult, trace: CaseTrace) -> CaseResult:
+    """Enforce test_conditions on the composed row: no proposed test when a condition is unmet;
+    one (Python-written) when it is met and the model proposed none. When Python changes the
+    tests, the rationale goes back to the template's, plus one sentence on the condition."""
+    conds = test_conditions(intent, pack)
+    if not conds:
+        return row
+    request = pack.request
+    comparisons = [dict(c) for c in row.comparisons]
+    proposed = [c for c in comparisons if c.get("status") == "proposed"]
+    met = [c for c in conds if c["met"]]
+    rationale = row.rationale
+    if not met and proposed:
+        comparisons = [c for c in comparisons if c.get("status") != "proposed"]
+        trace.issue("compose_test_condition_unmet",
+                    f"{len(proposed)} proposed test(s) dropped: {conds[0]['why']}; the question allows a test only then")
+        rationale = (f"{template_rationale} The question allows a follow-up creative test for {conds[0]['ad_id']} "
+                     f"only after a settled count of zero; {conds[0]['why']}, so no test is proposed now.")
+    elif met and not proposed:
+        for c in met:
+            ad = c["ad_id"]
+            sec = f"{request.secondary_metric} stays {request.secondary_operator} {num(request.secondary_limit_pct)}%"
+            comparisons.append(proposed_test(
+                [f"current {ad} creative", f"revised {ad} creative"], ["creative"],
+                ["audience", "placement", "offer", "spend per arm"],
+                f"Switch to the revised creative if it records confirmed {request.success_event} outcomes at a "
+                f"better {request.objective.replace('_', ' ')} and {sec} once both arms settle.", intent, alloc))
+            trace.decide("compose_test_condition_added", f"{c['why']}: the question's condition is met; "
+                                                         f"Python added the follow-up test for {ad}")
+        rationale = (f"{template_rationale} The question's condition for a follow-up creative test is met "
+                     f"({'; '.join(c['why'] for c in met)}), so a test is proposed.")
+    return row.model_copy(update={"comparisons": comparisons, "rationale": rationale})
+
+
 # ---------------------------------------------------------------- stage
 
 def run(pack: EvidencePack, metrics: MetricsResult, alloc: AllocationResult, intent: "Intent | None",
@@ -293,9 +394,10 @@ def run(pack: EvidencePack, metrics: MetricsResult, alloc: AllocationResult, int
                           trace=trace, cache_key=CACHE_KEY)
         if comp is None:
             st["summary"] = {"used": "template", "reason": "model stage fell back"}
-            return row
+            return apply_test_conditions(row, row.rationale, intent, pack, alloc, trace)
         before = len(trace.issues)
         out = check(comp, pack, row, model_input, intent, alloc, trace)
+        out = apply_test_conditions(out, row.rationale, intent, pack, alloc, trace)
         st["summary"] = {"rationale": "model" if out.rationale != row.rationale else "template",
                          "creative_recommendations": len(out.creative_recommendations),
                          "proposed_tests": sum(c.get("status") == "proposed" for c in out.comparisons),

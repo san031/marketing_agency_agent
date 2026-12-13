@@ -117,7 +117,7 @@ If time runs short, drop the Creative Inspector first. Each block still ends wit
    - ~~Before writing: add the `.gitignore` exception~~ done 2026-12-13 (`git check-ignore` confirms the key is tracked, other `*.json` stay ignored).
 8. ✅ **First paid run of the Parser** (luna; about $0.10 for 45–60 cases).
    - **Done 2026-12-13 (fourth session), $0.078 over 4 runs of 50 cases.** Low effort: 37/50, then 40/50 after the rule 10 fixes and `parse_unnamed_market` in `check()`. Medium effort (now in `config.toml`): 41/50 and 40/50. 0 fallbacks, 0 repairs; about 3 of 50 answers differ between identical runs.
-   - **Misses explained:** the same 7 `markets_to_book` disagreements in every run (c01, c19, c20, c23, c25, c33, c35); `markets_to_book` is trace-only (step 9), so they move no money. c637: the model's $25 minimum is right, but its quote lacks the number and `check()` nulls it (`parse_unstated_number`); open, a fix to `check()` to propose.
+   - **Misses explained:** the same 7 `markets_to_book` disagreements in every run (c01, c19, c20, c23, c25, c33, c35); `markets_to_book` is trace-only (step 9), so they move no money. c637: the model's $25 minimum is right, but its quote lacks the number and `check()` nulls it (`parse_unstated_number`). **Fixed 2026-12-13 (fourth session):** when a real quote misses a number written in the question, `check()` widens it to the shortest run of sentences that holds the quote and every number (`parse_repaired`); a number written nowhere is still nulled. `test_parse_check.py` covers it; case_637 now gets estimated $50, available $30, fits_budget false, as in the sample.
    - Retry-with-feedback: agent's recommendation, not yet a user decision: not worth adding (0 repairs; the misses repeat, they are not random).
    - `test_intent.py --live` saves the Intents to a cache, so reruns are free.
    - Fix the prompt, then repeat.
@@ -138,14 +138,19 @@ If time runs short, drop the Creative Inspector first. Each block still ends wit
     - cost per outcome if one outcome is reversed
     - funnel share, CTA clicks per 100 playbacks
     - test cost and timing (RULES.md #16–17)
-11. ☐ **Model Composer** (`skills/compose_plan/skill.py`): creative recommendations, proposed tests, analyzed findings, extra refs and rationale, merged with the template's numbers (RULES.md #14–20). Ref IDs not in the evidence are dropped; on failure it falls back to the template.
+    - **Partly done 2026-12-13 (fourth session):** test cost (#16) is computed in `compose_plan/skill.py` `test_cost()`. Timing (#17) is still to do: `fits_deadline` is `null` (COMPROMISES S11-C2). The other what-ifs move to v1.4.
+11. ✅ **Model Composer** (`skills/compose_plan/skill.py`): creative recommendations, proposed tests, analyzed findings, extra refs and rationale, merged with the template's numbers (RULES.md #14–20). Ref IDs not in the evidence are dropped; on failure it falls back to the template.
+    - **Done 2026-12-13 (fourth session).** gpt-6-luna at low effort writes text only. Python checks every number (unbacked → the template text, or the item is dropped), every ID, copy lines, video segments and image details (Python writes the reference and its evidence ref). Proposed tests get status `proposed` and the cost fields from Python.
+    - **Check met:** paid run on the 37 samples (`test_samples.py --llm --live`, user OK): 74 calls, $0.030; 37/37 money match; the model's rationale kept on 37, 0 items dropped; creative recommendations and proposed tests present or absent as in the sample on 37/37 (7 and 7). References used: 4 copy lines, 2 video segments, 1 image detail. One gap: case_637's test cost fields are `null`, because the Parser nulls its $25 minimum (open c637 item, step 8).
 12. ✅ **Runner:** ThreadPoolExecutor; `--no-llm`, `--cases` and `--limit` flags; per-model usage in the run manifest; `test_samples.py --llm`. **Check:** `--no-llm` output is byte-identical to the current `output.csv`.
     - **Done 2026-12-13 (fourth session).** `main.py` v1.1, plus `--workers` (default `[run] concurrency`). `run_manifest.json` carries the version, workers, stage settings and tokens and cost per model. `test_samples.py --llm` replays saved answers through `core/llm/cache.py` and never calls; `main.py` never uses the cache.
     - **Check met:** `--no-llm` output byte-identical to `output.csv` with 1 and 8 workers. Paid smoke run (user OK) on case_43, case_54, case_88: 3 calls, 0 failed, 6,540 input tokens (6,188 from the prompt cache), 2,274 output, $0.0012; money identical to v1.0, one new evidence line on case_43 (its minimum of 9).
 13. ☐ **Full run** (estimated $1–2, under the `max_run_usd` $5 cap).
     - **Done when:** 37/37 pass, `test_output_csv.py` passes, validator 0 issues, and the 500-row diff changes only cases the Intent explains.
 **v1.2 (first submission), after v1.1:**
-   - Creative Inspector (frames → tags with timestamps, cached) for RULES.md #18–19.
+   - ✅ Creative Inspector (frames → tags with timestamps, cached) for RULES.md #18–19.
+     - **Done 2026-12-13 (fourth session).** `skills/creative_inspect/`: ffmpeg (imageio-ffmpeg) cuts one frame at the midpoint of each segment window; gpt-6.3-astra at low effort; `run.py` saves `tags.json` (tracked in git) once; the pipeline only reads it. Carousels (several images in one `media_path`) are one call each.
+     - **Check met:** 3-file pilot shown to the user ($0.093), then the full run (user OK): 66 files (28 videos with 127 frames, 38 images), 0 failed, 0 issues, $1.28 in total. `--no-llm` output still byte-identical; all 8 tests pass. Compromises S11-C1 to S11-C5.
    - Evaluator (`code/evaluation/main.py` → `evaluation.md`): one verdict per case on evidence, reasoning and decision, using the RULES.md guards. It must keep, or regenerate, the "Decisions without a worked example" section (5 + 18 + 80 cases from #28 and #31a).
    - `usage_report.md` generated from the traces.
    - README.

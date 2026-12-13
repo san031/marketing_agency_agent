@@ -29,7 +29,7 @@ from skills.compose_plan import template  # noqa: E402
 from skills.compose_plan.schema import Composition, CreativeRec, Finding, ProposedTest, Ref  # noqa: E402
 from skills.evidence import skill as evidence  # noqa: E402
 from skills.metrics_allocation import skill as ma  # noqa: E402
-from skills.parse_request.schema import Intent, ResultDeadline, TestPricing  # noqa: E402
+from skills.parse_request.schema import Condition, Intent, ResultDeadline, TestPricing  # noqa: E402
 
 store = DataStore()
 REQS = {r.case_id: r for r in store.load_requests(DEFAULT_DATASET / "sample_marketing_requests.csv")}
@@ -70,7 +70,7 @@ def test(**over) -> ProposedTest:
 
 def rec(**over) -> CreativeRec:
     base = dict(ad_variant_id=None, element="copy", proposed_change="Say it plainly.", reference_kind="none",
-                segment_id=None, copy_line=None, reason=None)
+                segment_id=None, copy_line=None, image_detail=None, reason=None)
     base.update(over)
     return CreativeRec(**base)
 
@@ -158,8 +158,52 @@ def main() -> int:
     # timestamps
     assert cm._ms(3000) == "00:03" and cm._ms(7800) == "00:07.8" and cm._ms(65000) == "01:05"
 
+    # image details: only a detail saved by the Creative Inspector for that ad is kept
+    from skills.creative_inspect import skill as ci
+    pack32 = setup("case_32", None)[0]
+    img_ad = next(a for a in pack32.ads if a.media_path.lower().endswith(".jpg"))
+    fake = {"segments": {}, "images": {img_ad.ad_id: {"details": ["One oolong cup on a wooden table"],
+                                                      "on_image_text": None}}}
+    real = ci.tags_for
+    cm.tags_for = lambda pack, path=None: fake
+    try:
+        _, out, issues = run_check("case_32", comp(creative_recommendations=[
+            rec(ad_variant_id=img_ad.ad_id, reference_kind="image_detail", image_detail="One oolong cup on a wooden table"),
+            rec(ad_variant_id=img_ad.ad_id, reference_kind="image_detail", image_detail="A cat")]))
+    finally:
+        cm.tags_for = real
+    assert [r["reference"] for r in out.creative_recommendations] == ["One oolong cup on a wooden table"], out
+    assert "compose_bad_reference" in issues
+
+    # test_only_if "settled count of zero" (graded cases): Python decides and enforces
+    graded = {r.case_id: r for r in store.load_requests(DEFAULT_DATASET / "marketing_requests.csv")}
+    for cid, ad, met in (("case_55", "ad_46", True), ("case_232", "ad_102", False)):
+        req = graded[cid]
+        quote = f"Recommend a follow-up creative test for {ad} only if the current cohort has a settled count of zero."
+        assert quote in req.question, cid
+        it = Intent(summary="", markets_to_book=[], closures=[], min_confirmed_outcomes=None, test_pricing=None,
+                    result_deadline=None, asks=[], missing_evidence=[],
+                    conditions=[Condition(quote=quote, kind="test_only_if", ad_ids=[ad], number=None)])
+        tr = CaseTrace(cid)
+        pack = evidence.run(req, store, tr)
+        m = ma.compute_metrics(pack, tr, it)
+        a = ma.allocate(pack, m, tr, it)
+        row = template.compose(pack, m, a, tr)
+        conds = cm.test_conditions(it, pack)
+        assert [c["met"] for c in conds] == [met], (cid, conds)
+        assert '"test_conditions"' in cm.build_input(pack, m, a, it, row)
+        with_test = row.model_copy(update={"comparisons": row.comparisons + [cm.proposed_test(
+            ["a", "b"], ["x"], ["audience"], "Switch if it improves.", it, a)]})
+        for start in (row, with_test):
+            tr = CaseTrace(cid)
+            out = cm.apply_test_conditions(start, row.rationale, it, pack, a, tr)
+            n = sum(c.get("status") == "proposed" for c in out.comparisons)
+            assert n == (1 if met else 0), (cid, start is with_test, n, out.comparisons)
+            assert out.rationale.startswith(row.rationale)
+        assert not cm.test_conditions(None, pack) and cm.apply_test_conditions(row, row.rationale, None, pack, a, tr) == row
+
     print("PASS: composer schema strict, test cost on case_636/637, numbers, IDs, references, findings, "
-          "extra refs, fits_deadline")
+          "extra refs, fits_deadline, image details, test conditions (case_55 met, case_232 unmet)")
     return 0
 
 

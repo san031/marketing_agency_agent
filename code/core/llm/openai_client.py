@@ -7,6 +7,10 @@ escalate and cost it. The API key comes from the environment
 
 No prompt_cache_options are set, so cache writes use the default 30m
 retention and its cheaper write price.
+
+input is passed through as given: a string, or a list of messages whose content
+parts may include images ({"type": "input_image", "image_url": "data:..."}),
+used only by the Creative Inspector.
 """
 from __future__ import annotations
 

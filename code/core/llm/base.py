@@ -61,7 +61,7 @@ class LLMClient(Protocol):
     """What a provider adapter must offer. Raises LLMOutputError for unusable output."""
     provider: str
 
-    def parse(self, *, model: str, instructions: str, input: str, schema: type[T],
+    def parse(self, *, model: str, instructions: str, input: str | list, schema: type[T],
               effort: str, max_output_tokens: int, cache_key: str | None) -> LLMResult: ...
 
 
@@ -133,17 +133,34 @@ class UsageMeter:
             return {"max_run_usd": self.config.max_run_usd, "by_model": models, "total": total}
 
 
+IMAGE_CHARS = 6000   # reserve ~2,000 tokens per image (3 chars/token), above a high-detail image's cost
+
+
+def input_chars(input: str | list) -> int:
+    """Size of a call's input for the meter's worst-case reservation. A list input is
+    Responses API messages: text parts count by length, each image as IMAGE_CHARS."""
+    if isinstance(input, str):
+        return len(input)
+    n = 0
+    for msg in input:
+        for part in msg.get("content", []) if isinstance(msg.get("content"), list) else [msg]:
+            n += IMAGE_CHARS if part.get("type") == "input_image" else len(str(part.get("text", part.get("content", ""))))
+    return n
+
+
 def call_stage(*, client: LLMClient, meter: UsageMeter, config: Config, stage: str,
-               instructions: str, input: str, schema: type[T], trace: CaseTrace,
+               instructions: str, input: str | list, schema: type[T], trace: CaseTrace,
                cache_key: str | None = None) -> T | None:
-    """Run one model stage. Returns the parsed object, or None meaning 'use the template'."""
+    """Run one model stage. Returns the parsed object, or None meaning 'use the template'.
+
+    input is text, or a list of Responses API messages when the stage sends images."""
     st = config.stage(stage)
     attempts = [(st.model, 1), (st.model, 2)] + ([(st.escalate_to, 3)] if st.escalate_to else [])
     for model, n in attempts:
         rec: dict[str, Any] = {"stage": stage, "provider": client.provider, "model": model,
                                "attempt": n, "effort": st.effort}
         try:
-            reserved = meter.reserve(model, len(instructions) + len(input), st.max_output_tokens)
+            reserved = meter.reserve(model, len(instructions) + input_chars(input), st.max_output_tokens)
         except BudgetExceeded as exc:
             rec.update(status="budget_exceeded", error=str(exc))
             trace.llm_calls.append(rec)

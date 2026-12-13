@@ -18,9 +18,10 @@ class CreativeRec(_Strict):
     ad_variant_id: Optional[str] = Field(description="A campaign ad from the ads list; null for a new idea with no base ad.")
     element: str = Field(description="The part of the ad to change or keep, e.g. 'video opening', 'second sentence of the copy'.")
     proposed_change: str = Field(description="What to do, in one or two sentences.")
-    reference_kind: Literal["video_segment", "copy_line", "none"]
+    reference_kind: Literal["video_segment", "copy_line", "image_detail", "none"]
     segment_id: Optional[str] = Field(description="video_segment only: the segment_id from video_segments that the change rests on.")
     copy_line: Optional[str] = Field(description="copy_line only: the exact words from that ad's copy.")
+    image_detail: Optional[str] = Field(description="image_detail only: one of that ad's image details, copied exactly.")
     reason: Optional[str] = Field(description="Why, citing the evidence; null if the change explains itself.")
 
 

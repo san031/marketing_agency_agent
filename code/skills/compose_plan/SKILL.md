@@ -8,12 +8,12 @@
 | File | Role |
 |---|---|
 | `template.py` | v1.0 composer: the full row from computed results; the fallback for every text field. |
-| `instructions.md` | The model's prompt (rules 1–9). Same text for every case (`prompt_cache_key = compose-v1`). |
+| `instructions.md` | The model's prompt (rules 1–10). Same text for every case (`prompt_cache_key = compose-v1`). |
 | `schema.py` | `Composition` and its parts; strict structured-output schema. |
-| `skill.py` | `run(pack, metrics, alloc, intent, row, trace, client=, meter=, config=)` → row; `build_input()`, `test_cost()`, `check()`. |
+| `skill.py` | `run(pack, metrics, alloc, intent, row, trace, client=, meter=, config=)` → row; `build_input()`, `test_cost()`, `check()`, `test_conditions()`, `apply_test_conditions()`. |
 
 ## Input → output
-- **In** (`build_input`): question, request goal and limits, the Parser's reading (asks, conditions, missing evidence, result deadline, minimum outcomes), the plan (allocations, unallocated), every placement's metrics and why it was or was not funded, completed tests per arm, test cost facts, campaign ads (copy, CTA, media type), video segments with times and counts, the brief, the template rationale.
+- **In** (`build_input`): question, request goal and limits, the Parser's reading (asks, conditions, missing evidence, result deadline, minimum outcomes), the plan (allocations, unallocated), every placement's metrics and why it was or was not funded, completed tests per arm, test cost facts, campaign ads (copy, CTA, media type, what an image shows), video segments with times, counts and what each shows (`skills/creative_inspect/tags.json`), the brief, the template rationale.
 - **Out:** the template row with the checked text merged in.
 - **Fallback:** the model stage failed or the run hit `max_run_usd` → the template row, unchanged.
 
@@ -24,8 +24,10 @@
 | creative recommendation | ad is a campaign ad (or null) | dropped (`compose_unknown_id`) |
 | creative recommendation: video | segment in the input and of that ad | dropped (`compose_unknown_id`, `compose_bad_reference`) |
 | creative recommendation: copy | copy line is in that ad's copy | dropped (`compose_bad_reference`) |
+| creative recommendation: image | detail is one of that ad's saved Creative Inspector details | dropped (`compose_bad_reference`) |
 | finding | comparison ID is a completed test | dropped; template finding kept |
 | extra ref | source ID is a record of this case | dropped (`compose_unknown_id`) |
+| proposed test with a condition | "Recommend a follow-up creative test for ad_X only if the current cohort has a settled count of zero" (20 graded cases): Python decides it from the latest outcome report of each of ad_X's deliveries (count 0, settled by `as_of`) and passes `test_conditions` to the model | unmet but a test proposed: tests dropped (`compose_test_condition_unmet`); met but none proposed: Python adds one (`compose_test_condition_added`). Either way the rationale goes back to the template's plus one sentence on the condition. Also applied when the model stage fails. |
 
 ## What Python adds
 - A recommendation's `reference` (segment start–end such as `00:03–00:04`, or the copy line), its `source_id`, and an evidence ref.
@@ -41,4 +43,4 @@
 - `code/tests/test_samples.py --llm` ($0 from saved answers; `--live` PAID records missing ones): numbers still 37/37, plus whether recommendations and proposed tests appear where the samples have them, and the cost fields.
 
 ## Not its job
-Any number in the plan (Python), image details (Creative Inspector, v1.2), what-if calculations other than test cost (step 10, v1.4).
+Any number in the plan (Python), reading the creatives (Creative Inspector), what-if calculations other than test cost (step 10, v1.4).

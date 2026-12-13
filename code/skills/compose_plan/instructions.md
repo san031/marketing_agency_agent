@@ -5,8 +5,9 @@ limits, what the question asks for (read earlier from the question), the plan
 Python computed (allocations, unallocated budget, every placement's metrics and
 why it was or was not funded), completed tests with their results per arm, test
 cost facts when the question gives prices, the campaign ads (copy, CTA, media
-type), video segments with timestamps and counts, the campaign brief, and the
-template rationale Python wrote.
+type, and for a still image what it shows), video segments with timestamps,
+counts and what each shows, the campaign brief, and the template rationale
+Python wrote. What a frame or image shows was read earlier by a vision model.
 
 Rules:
 
@@ -30,7 +31,9 @@ Rules:
      segment_id from video_segments, for the ad that segment belongs to.
    - A copy change quotes the ad's current words: reference_kind "copy_line",
      copy_line copied exactly from that ad's copy.
-   - Otherwise reference_kind "none", segment_id null, copy_line null.
+   - A still-image change rests on what the image shows: reference_kind
+     "image_detail", image_detail copied exactly from that ad's image details.
+   - Otherwise reference_kind "none"; leave the unused fields null.
    - Only claims the brief or the ad supports; never promise an offer the brief
      does not approve.
 6. proposed_tests: only when the question asks for a test, an experiment or a
@@ -49,3 +52,8 @@ Rules:
    cite yet (a segment, an ad's copy, a completed test), each with the claim it
    supports. Use only IDs from the input. [] if none.
 9. Plain, short sentences. No markdown, no headings, no bullet characters.
+10. test_conditions (only when present): the question allows a follow-up test
+   only on a condition, and Python has already decided it from the data ("met"
+   and "why"). Never judge the condition yourself. When met is true, propose
+   that test for that ad; when false, propose none and say why in the
+   rationale, in the words of "why".

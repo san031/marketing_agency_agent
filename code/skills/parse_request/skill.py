@@ -216,19 +216,26 @@ def check(intent: Intent, pack: EvidencePack, trace: CaseTrace) -> Intent:
         trace.issue("parse_unstated_number", f"min_confirmed_outcomes {min_out} is not written in the question")
         min_out = None
 
-    # test pricing: if the quote is off but every number is written in the question, re-quote
+    # test pricing: if the quote is off, or is in the question but misses a number that is
+    # written there (c637 quoted the test, not its "$25-per-arm minimum"), re-quote the
+    # shortest run of sentences holding every number (and the model's quote, if it was real)
     tp = intent.test_pricing
-    if tp is not None and not _quoted(tp.quote, q):
+    if tp is not None:
         nums = [v for v in (tp.media_per_arm_usd, tp.min_media_per_arm_usd) if v is not None] \
                + list(tp.one_time_fees_usd)
-        span = _span_with(q, lambda t: all(_stated(x, t) for x in nums)) if nums else None
-        if span:
-            trace.decide("parse_repaired", f"test_pricing: quote {tp.quote!r} not in question; "
-                                           f"numbers {nums} are; quote -> {span!r}")
-            tp = tp.model_copy(update={"quote": span})
-        else:
-            trace.issue("parse_unquoted", f"test_pricing dropped, quote not in question: {tp.quote!r}")
-            tp = None
+        real = _quoted(tp.quote, q)
+        if not real or not all(_stated(x, tp.quote) for x in nums):
+            def holds(t: str) -> bool:
+                return all(_stated(x, t) for x in nums) and (not real or _norm(tp.quote) in _norm(t))
+            span = _span_with(q, holds) if nums else None
+            if span:
+                why = "not in question" if not real else "in question but misses a number"
+                trace.decide("parse_repaired", f"test_pricing: quote {tp.quote!r} {why}; "
+                                               f"numbers {nums} are written; quote -> {span!r}")
+                tp = tp.model_copy(update={"quote": span})
+            elif not real:
+                trace.issue("parse_unquoted", f"test_pricing dropped, quote not in question: {tp.quote!r}")
+                tp = None
     if tp is not None:
         upd = {}
         for field in ("media_per_arm_usd", "min_media_per_arm_usd"):

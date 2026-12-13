@@ -13,4 +13,5 @@ __pycache__/
 .claude/settings.local.json
 *.json
 !code/tests/gold_intents.json
+!code/skills/creative_inspect/tags.json
 COMPROMISES.md
