@@ -2,8 +2,9 @@
 
 v1.0: evidence -> metrics -> allocation -> template composer -> validate.
 v1.1: evidence -> Parser (model, checked in Python) -> metrics -> allocation
-      -> template composer -> validate. With llm=None (--no-llm) the Parser is
-      skipped and the output is exactly v1.0's.
+      -> template composer -> model Composer (text only, checked in Python)
+      -> validate. With llm=None (--no-llm) both model stages are skipped and
+      the output is exactly v1.0's.
 """
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ from core.contracts import CaseResult, Request
 from core.llm import LLMClient, UsageMeter
 from core.trace import CaseTrace
 from data.store import DataStore
+from skills.compose_plan import skill as composer_model
 from skills.compose_plan import template as composer
 from skills.evidence import skill as evidence
 from skills.metrics_allocation import skill as metrics_allocation
@@ -38,5 +40,8 @@ def run_case(req: Request, store: DataStore, llm: LLMContext | None = None) -> t
     metrics = metrics_allocation.compute_metrics(pack, trace, intent)
     alloc = metrics_allocation.allocate(pack, metrics, trace, intent)
     row = composer.compose(pack, metrics, alloc, trace)
+    if llm:
+        row = composer_model.run(pack, metrics, alloc, intent, row, trace,
+                                 client=llm.client, meter=llm.meter, config=llm.config)
     validator.validate(row, pack, metrics, trace, intent)
     return row, trace

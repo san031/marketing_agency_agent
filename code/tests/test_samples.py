@@ -1,11 +1,13 @@
 """Compare v1.0's numbers with the worked sample plans.
 
-Run:  python code/tests/test_samples.py [--verbose] [--llm]
+Run:  python code/tests/test_samples.py [--verbose] [--llm [--live]]
 
-  --llm   v1.1: run the Parser on each sample from the saved answers in
-          code/tests/.intent_cache (written by test_intent.py --live). No model
-          call is ever made, $0. A case without a saved answer falls back to
-          v1.0 (no Intent) and is listed as NOT CACHED.
+  --llm   v1.1: run the Parser and the Composer on each sample from the saved
+          answers in code/tests/.intent_cache. No model call is made, $0. A
+          stage without a saved answer falls back (Parser: no Intent; Composer:
+          template text) and is listed as NOT CACHED.
+  --live  with --llm, PAID (user's approval first): a missing answer is sent to
+          the model and saved, so the next --llm run is free.
 
 For each of the 37 sample cases it checks:
   * allocations      the same (ad, scope, amount) lines
@@ -76,11 +78,21 @@ def main() -> int:
         from core.llm import UsageMeter
         from core.llm.cache import CachedAnswers
         config = load_config()
-        llm = LLMContext(client=CachedAnswers(CODE_DIR / "tests" / ".intent_cache"),
+        live = None
+        if "--live" in sys.argv:
+            from core.config import load_env
+            from core.llm import make_client
+            print(f"--live: PAID calls for missing answers (env names loaded: {load_env() or 'none'}; "
+                  f"max_run_usd ${config.max_run_usd:g})")
+            live = make_client()
+        llm = LLMContext(client=CachedAnswers(CODE_DIR / "tests" / ".intent_cache", record=live),
                          meter=UsageMeter(config), config=config)
-        st = config.stage("parse")
-        print(f"--llm: saved Parser answers for {st.model} effort={st.effort} (no calls)")
-    not_cached, intent_issues = [], []
+        for name in ("parse", "compose"):
+            st = config.stage(name)
+            print(f"--llm: {name} answers for {st.model} effort={st.effort}" + ("" if live else " (saved only, no calls)"))
+    not_cached, intent_issues = {"parse": [], "compose": []}, []
+    compose_counts = {"model_rationale": 0, "creative_recommendations": 0, "proposed_tests": 0, "dropped": 0}
+    shape = {"creative": [], "proposed": [], "cost": []}   # cases where the composer differs from the sample
     store = DataStore()
     requests = {r.case_id: r for r in store.load_requests(DEFAULT_DATASET / "sample_marketing_requests.csv")}
     with open(DEFAULT_DATASET / "sample_output.csv", encoding="utf-8", newline="") as f:
@@ -91,8 +103,25 @@ def main() -> int:
     for cid, exp in expected.items():
         row, trace = run_case(requests[cid], store, llm)
         if llm:
-            if any(i["code"] == "llm_fallback" for i in trace.issues):
-                not_cached.append(cid)
+            for stage in not_cached:
+                if any(i["code"] == "llm_fallback" and i["detail"].startswith(f"{stage}:") for i in trace.issues):
+                    not_cached[stage].append(cid)
+            cm = next((s.get("summary", {}) for s in trace.stages if s["stage"] == "compose_model"), {})
+            compose_counts["model_rationale"] += cm.get("rationale") == "model"
+            for k in ("creative_recommendations", "proposed_tests", "dropped"):
+                compose_counts[k] += cm.get(k, 0)
+            exp_cr = len(json.loads(exp["creative_recommendations_json"])) > 0
+            exp_pt = [c for c in json.loads(exp["comparisons_json"]) if c.get("status") == "proposed"]
+            got_pt = [c for c in row.comparisons if c.get("status") == "proposed"]
+            if exp_cr != (len(row.creative_recommendations) > 0):
+                shape["creative"].append(f"{cid} (sample {'has' if exp_cr else 'has none'})")
+            if bool(exp_pt) != bool(got_pt):
+                shape["proposed"].append(f"{cid} (sample {'has' if exp_pt else 'has none'})")
+            for key in ("estimated_cost_usd", "available_for_test_usd", "fits_budget"):
+                e = exp_pt[0].get(key) if exp_pt else None
+                g = got_pt[0].get(key) if got_pt else None
+                if e is not None and e != g:
+                    shape["cost"].append(f"{cid}.{key}: sample {e}, got {g}")
             intent_issues += [f"{cid}: {i['code']}: {i['detail']}" for i in trace.issues
                               if i["code"] in ("closed_in_question", "below_min_outcomes")]
             applied = [d["detail"] for d in trace.decisions
@@ -116,7 +145,16 @@ def main() -> int:
     print(f"\n{full}/{n} cases match fully | allocations {totals['allocations']}/{n} | "
           f"unallocated {totals['unallocated']}/{n} | metrics {totals['metrics']}/{n}")
     if llm:
-        print(f"NOT CACHED (ran without an Intent): {len(not_cached)} {not_cached}")
+        for stage, ids in not_cached.items():
+            print(f"NOT CACHED {stage}: {len(ids)} {ids}")
+        print(f"composer: {compose_counts}")
+        print(f"creative recommendation present/absent as in the sample: {len(expected) - len(shape['creative'])}/{len(expected)} {shape['creative']}")
+        print(f"proposed test present/absent as in the sample: {len(expected) - len(shape['proposed'])}/{len(expected)} {shape['proposed']}")
+        print(f"test cost fields that differ from the sample: {shape['cost'] or 'none'}")
+        t = llm.meter.summary()["total"]
+        if t.get("cost_usd"):
+            print(f"usage: {t['calls']} calls, {t['input_tokens']} in ({t['cached_tokens']} cached), "
+                  f"{t['output_tokens']} out, ${t['cost_usd']:.4f}")
         for i in intent_issues:
             print("  validator:", i)
     return 0
