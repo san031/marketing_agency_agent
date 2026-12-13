@@ -12,3 +12,5 @@ __pycache__/
 .claude/hooks/.state/
 .claude/settings.local.json
 *.json
+!code/tests/gold_intents.json
+COMPROMISES.md

@@ -17,11 +17,15 @@ Rules
    bookable for this buy. Fill `region` and `scope_ids` only when the whole
    market is closed. When only a narrower thing is closed (one dealer, one ad),
    leave them empty and name the ads if the question identifies them.
+   `scope_ids` lists every scope in the closed region, eligible or not.
    Eligibility in the scope list is handled elsewhere: do not restate it as a closure.
 5. Test pricing: money for a future test, given per arm, as a minimum per arm,
    or as one-time fees. Rollout budget is not test pricing. If the question
    points to a quote, sheet or timeline without giving its numbers, set
    price_in_missing_source = true and add those words to missing_evidence.
+   A per-arm amount the question says is required, a minimum, or "at least"
+   → min_media_per_arm_usd. An amount it says a test costs or can be reserved
+   at → media_per_arm_usd.
 6. Result deadline: the date by which a test result must be available. It is
    not decision_deadline unless the question says so. Write it as YYYY-MM-DD,
    taking the year from as_of if none is given.
@@ -36,9 +40,11 @@ Rules
    "allocate" whenever it asks for a booking, split or commitment.
 9. The final sentence defining what counts as an outcome is already in the
    structured success_event: do not turn it into a condition.
-10. Markets to book: the regions the question asks you to book, fund or
-    allocate in, spelled exactly as in the scope list. Leave out a region the
-    question closes (it goes in `closures` only) and a region it mentions only
-    for comparison or background. Do not judge eligibility: that comes from the
-    scope list. If the question names an area that is not a listed region, leave
-    it out and add its words to missing_evidence.
+10. Markets to book: a region goes in markets_to_book only if the question names
+    it and asks you to book, fund, allocate, commit, reserve or fill something
+    there. A short form of exactly one listed region counts as that region
+    (LA → Los Angeles, London → Greater London); write it as listed. Leave out a
+    region the question closes, and one it mentions only for comparison,
+    background, blockers or accounting. If no region is named for the booking
+    ("both markets", "commit now"), use []. If it names an area that matches no
+    listed region, add its words to missing_evidence.

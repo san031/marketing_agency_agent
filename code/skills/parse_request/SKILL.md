@@ -21,6 +21,7 @@
 |---|---|---|
 | closures | quote is in the question | dropped (`parse_unquoted`) |
 | closures, conditions: IDs and regions | listed for this case; case and spacing repaired only if exactly one match | repaired (`parse_repaired`) or dropped (`parse_unknown_id`) |
+| closures: scope_ids | when the region is valid, lists every scope in that region, eligible or not (rule 4) | flagged (`parse_closure_incomplete`), kept as given: widening a closure on a wrong region would move money |
 | markets_to_book | listed region; not also closed (rule 10) | repaired, dropped, or kept in closures only (`parse_closed_market`) |
 | min_confirmed_outcomes | number written in the question | set to null (`parse_unstated_number`) |
 | test_pricing | quote in the question; else re-quoted if every number is written in the question; each number in its quote | re-quoted (`parse_repaired`), number set to null, or dropped |
@@ -36,7 +37,7 @@ Failures are trace **issues**; repairs are trace **decisions** with old and new 
 
 ## Tests
 - `code/tests/test_intent.py` (planned): the five checked fields against `code/tests/gold_intents.json` (37 samples + 8 graded requests).
-- Offline: fake-client and made-up-Intent checks, $0.
+- `code/tests/test_parse_check.py` (offline, $0): strict schema, rule texts in `instructions.md`, and `check()` on made-up Intents for c04, c19, c23, c35. Run after changing `instructions.md`, `schema.py` or `skill.py`.
 
 ## Not its job
 Applying the Intent to caps and limits (the next step), eligibility (scope list), any number the plan reports (Python).

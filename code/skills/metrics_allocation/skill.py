@@ -26,9 +26,14 @@ Allocation (greedy):
     a remaining_capacity limit is converted to dollars at the pair's cost per
     outcome.
   * Whatever is left is unallocated.
+
+Bookings (PLAN.md §3 step 5): when an ad limit in force signs a whole block or
+a full-budget reservation (skills/evidence/booking_terms.py), the case funds at
+most one booking at exactly its price instead of the greedy fill.
 """
 from __future__ import annotations
 
+import math
 from collections import defaultdict
 from typing import Optional
 
@@ -36,6 +41,7 @@ from core.contracts import (
     AdLimit,
     AllocationLine,
     AllocationResult,
+    Booking,
     EvidencePack,
     Metric,
     MetricsResult,
@@ -120,7 +126,21 @@ def _secondary(pack: EvidencePack, delivery_ids: list[str]) -> SecondaryMetric:
                            formula=f"{num} / {den} * 100")
 
 
-def _primary(pack: EvidencePack, spend: float, outcomes, o_status, o_sources, settles):
+def _unit_value(pack: EvidencePack, ad_id: Optional[str]) -> tuple[Optional[float], list[str]]:
+    """Value per outcome: the request's column, else the ad's signed contribution
+    (finance terms in its ad limit, or terms stated in the question)."""
+    if pack.request.outcome_value_usd is not None:
+        return pack.request.outcome_value_usd, []
+    for b in pack.bookings:
+        if b.ad_id == ad_id and b.contribution_usd is not None:
+            return b.contribution_usd, [b.limit_id]
+    for u in pack.unit_values:
+        if u.ad_id == ad_id:
+            return u.value_usd, [pack.request.case_id]
+    return None, []
+
+
+def _primary(pack: EvidencePack, spend: float, outcomes, o_status, o_sources, settles, ad_id: Optional[str] = None):
     req = pack.request
     obj = req.objective
     unit = "count" if obj == "max_confirmed_outcomes" else "USD"
@@ -139,13 +159,14 @@ def _primary(pack: EvidencePack, spend: float, outcomes, o_status, o_sources, se
         return Metric(name=obj, value=outcomes, unit=unit, status="confirmed", source_ids=o_sources,
                       formula=f"{outcomes} confirmed outcomes"), score
     # net_value
-    if req.outcome_value_usd is None:
+    value, value_sources = _unit_value(pack, ad_id)
+    if value is None:
         return Metric(name=obj, unit=unit, status="unavailable", source_ids=o_sources,
                       formula="no outcome value in the request"), None
-    per = req.outcome_value_usd - (req.incentive_cost_usd or 0.0)
+    per = value - (req.incentive_cost_usd or 0.0)
     net = outcomes * per - spend
     score = net / spend if spend > 0 else None
-    return Metric(name=obj, value=r2(net), unit=unit, status="confirmed", source_ids=o_sources,
+    return Metric(name=obj, value=r2(net), unit=unit, status="confirmed", source_ids=o_sources + value_sources,
                   formula=f"{outcomes} * {per:g} - {spend:g}"), score
 
 
@@ -163,7 +184,7 @@ def compute_metrics(pack: EvidencePack, trace: CaseTrace) -> MetricsResult:
             dids = [d.delivery_id for d in sorted(dls, key=lambda d: d.delivery_id)]
             spend = sum(d.spend_usd for d in dls)
             outcomes, o_status, o_sources, settles = _outcome_count(pack, dids)
-            primary, score = _primary(pack, spend, outcomes, o_status, o_sources, settles)
+            primary, score = _primary(pack, spend, outcomes, o_status, o_sources, settles, ad_id)
             secondary = _secondary(pack, dids)
             reasons = []
             if primary.status != "confirmed":
@@ -209,6 +230,67 @@ def _limit_dollars(lim: AdLimit, pair: PairMetrics) -> Optional[float]:
     return min(caps) if caps else None
 
 
+def booking_projection(b: Booking, p: PairMetrics, incentive: float) -> tuple[Optional[int], Optional[float]]:
+    """Projected whole outcomes for the booking price, and net value for a reservation.
+
+    Outcomes = floor(price / historical spend * historical outcomes), as both
+    question wordings state. Net = outcomes * (contribution - incentive) - price.
+    """
+    if p.outcomes is None or p.spend_usd <= 0:
+        return None, None
+    projected = math.floor(b.price_usd * p.outcomes / p.spend_usd + EPS)
+    if b.contribution_usd is None:
+        return projected, None
+    return projected, r2(projected * (b.contribution_usd - incentive) - b.price_usd)
+
+
+def _allocate_booking(pack: EvidencePack, metrics: MetricsResult, trace: CaseTrace,
+                      budget: float, scope_room: dict, shared_room: dict) -> AllocationResult:
+    """At most one whole booking at its signed price (blocks: most projected
+    outcomes; reservations: highest positive projected net value)."""
+    incentive = pack.request.incentive_cost_usd or 0.0
+    pairs = {(p.ad_id, p.scope_id): p for p in metrics.pairs}
+    cands, notes = [], []
+    for b in pack.bookings:
+        p = pairs.get((b.ad_id, b.scope_id))
+        if p is None:
+            continue
+        projected, net = booking_projection(b, p, incentive)
+        what = (f"{b.ad_id} in {b.scope_id}: whole {b.kind} at ${b.price_usd:g} projects {projected} outcomes"
+                + (f", net {'-' if net < 0 else ''}${abs(net):g}" if net is not None else ""))
+        room = min([budget, scope_room.get(b.scope_id, 0.0)]
+                   + [shared_room[i] for i, c in enumerate(pack.shared_caps) if b.ad_id in c.ad_ids])
+        why = None
+        if not p.fundable:
+            why = ", ".join(p.reasons) or "not fundable"
+        elif projected is None:
+            why = "no outcome history to project from"
+        elif b.price_usd > room + EPS:
+            why = f"price is above the ${room:g} room"
+        elif b.kind == "reservation" and (net is None or net <= 0):
+            why = "net value is not positive"
+        notes.append(what + (f" (not bookable: {why})" if why else ""))
+        trace.decide("booking_projection", notes[-1], ad_id=b.ad_id, scope_id=b.scope_id,
+                     projected_outcomes=projected, net_usd=net)
+        if why is None:
+            score = net if b.kind == "reservation" else projected
+            cands.append((-score, b.price_usd, b.ad_id, b))
+    lines: list[AllocationLine] = []
+    if cands:
+        b = min(cands)[3]
+        lines.append(AllocationLine(ad_id=b.ad_id, scope_id=b.scope_id, amount_usd=r2(b.price_usd),
+                                    binding="booking", source_ids=[b.scope_id, b.limit_id]))
+        trace.decide("allocated", f"${b.price_usd:g} to {b.ad_id}@{b.scope_id}: one whole {b.kind}",
+                     ad_id=b.ad_id, scope_id=b.scope_id, amount_usd=b.price_usd)
+    left = r2(budget - sum(l.amount_usd for l in lines))
+    result_notes = []
+    if left > 0:
+        result_notes.append(f"${left:g} unallocated: only one whole booking can be made"
+                            if lines else f"${left:g} unallocated: no booking qualifies")
+        trace.decide("unallocated", result_notes[-1], amount_usd=left)
+    return AllocationResult(lines=lines, unallocated_usd=left, notes=result_notes, booking_notes=notes)
+
+
 def allocate(pack: EvidencePack, metrics: MetricsResult, trace: CaseTrace) -> AllocationResult:
     with trace.stage("allocation") as st:
         budget = max(pack.request.budget_usd, 0.0)
@@ -222,8 +304,13 @@ def allocate(pack: EvidencePack, metrics: MetricsResult, trace: CaseTrace) -> Al
             trace.decide("scope_cap_missing", f"{sid} has no scope cap: no scope-level limit (rule 28)",
                          scope_id=sid)
         shared_room = {i: c.cap_usd for i, c in enumerate(pack.shared_caps)}
+        if pack.bookings:
+            res = _allocate_booking(pack, metrics, trace, budget, scope_room, shared_room)
+            st["summary"] = {"mode": "one_booking", "lines": len(res.lines),
+                             "allocated": r2(budget - res.unallocated_usd), "unallocated": res.unallocated_usd}
+            return res
 
-        ranked = sorted((p for p in metrics.pairs if p.fundable),
+        ranked =sorted((p for p in metrics.pairs if p.fundable),
                         key=lambda p: (-p.rank_score, -(p.outcomes or 0), p.scope_id, p.ad_id))
         lines: list[AllocationLine] = []
         notes: list[str] = []
@@ -277,7 +364,9 @@ def ab_results(pack: EvidencePack) -> list[dict]:
             dls = [d for d in pack.deliveries if d.delivery_id in dids]
             spend = sum(d.spend_usd for d in dls)
             outcomes, o_status, o_sources, settles = _outcome_count(pack, dids)
-            primary, _ = _primary(pack, spend, outcomes, o_status, o_sources, settles)
+            ad_ids = sorted({d.ad_id for d in dls})
+            primary, _ = _primary(pack, spend, outcomes, o_status, o_sources, settles,
+                                  ad_ids[0] if len(ad_ids) == 1 else None)
             secondary = _secondary(pack, dids)
             arm_rows.append({
                 "arm_id": arm_id,

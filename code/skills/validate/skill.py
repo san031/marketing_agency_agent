@@ -9,7 +9,7 @@ from collections import defaultdict
 
 from core.contracts import CaseResult, EvidencePack, MetricsResult, ValidationIssue
 from core.trace import CaseTrace
-from skills.metrics_allocation.skill import _limit_dollars, _limit_in_force
+from skills.metrics_allocation.skill import _limit_dollars, _limit_in_force, booking_projection
 
 TOL = 0.01
 
@@ -61,6 +61,7 @@ def validate(row: CaseResult, pack: EvidencePack, metrics: MetricsResult, trace:
                                           detail=f"{total} + {row.unallocated_budget_usd} != {req.budget_usd}"))
         if float(row.unallocated_budget_usd) < -TOL:
             issues.append(ValidationIssue(code="negative_unallocated", detail=str(row.unallocated_budget_usd)))
+        issues += _booking_checks(row, pack, pair)
         for name in ("allocations", "decision_metrics", "creative_recommendations", "comparisons", "evidence_refs"):
             value = getattr(row, name)
             if not isinstance(value, list) or not all(isinstance(x, dict) for x in value):
@@ -69,4 +70,36 @@ def validate(row: CaseResult, pack: EvidencePack, metrics: MetricsResult, trace:
         for i in issues:
             trace.issue(i.code, i.detail)
         st["summary"] = {"issues": len(issues)}
+    return issues
+
+
+# Question wordings that announce booking or contribution terms (PLAN.md §3 step 5).
+_BOOKING_WORDS = ("No partial blocks", "full-budget alternatives")
+_VALUE_WORDS = ("per qualifying unit for ad_",)  # 6 graded questions; "signed contribution terms" alone also hits case_59
+
+
+def _booking_checks(row: CaseResult, pack: EvidencePack, pair: dict) -> list[ValidationIssue]:
+    """Reads the question itself, so all 500 cases are checked, not only the ones the reader matched."""
+    issues: list[ValidationIssue] = []
+    q = pack.request.question
+    if any(w in q for w in _BOOKING_WORDS) and not pack.bookings:
+        issues.append(ValidationIssue(code="terms_unparsed", detail="question names whole bookings; none read"))
+    if any(w in q for w in _VALUE_WORDS) and not pack.unit_values:
+        issues.append(ValidationIssue(code="terms_unparsed", detail="question states contribution terms; none read"))
+    if not pack.bookings:
+        return issues
+    if len(row.allocations) > 1:
+        issues.append(ValidationIssue(code="booking_split", detail=f"{len(row.allocations)} lines; at most one booking"))
+    incentive = pack.request.incentive_cost_usd or 0.0
+    for a in row.allocations:
+        ad, sid, amt = a["ad_variant_id"], a["scope"]["scope_id"], float(a["allocation_usd"])
+        b = next((b for b in pack.bookings if b.ad_id == ad and b.scope_id == sid), None)
+        if b is None or abs(amt - b.price_usd) > TOL:
+            issues.append(ValidationIssue(code="booking_split",
+                                          detail=f"{ad}@{sid} ${amt:g} is not a whole signed booking"))
+            continue
+        if b.kind == "reservation" and (ad, sid) in pair:
+            _, net = booking_projection(b, pair[(ad, sid)], incentive)
+            if net is None or net <= 0:
+                issues.append(ValidationIssue(code="booking_net_not_positive", detail=f"{ad}@{sid}: net {net}"))
     return issues

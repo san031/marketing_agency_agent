@@ -83,22 +83,35 @@ def compose(pack: EvidencePack, metrics: MetricsResult, alloc: AllocationResult,
             refs.append({"source_id": req.campaign_id, "detail": f"campaign brief {pack.brief.path}"})
         funded = {(l.ad_id, l.scope_id) for l in alloc.lines}
         seen = set()
+        # Value sources (the request, signed booking terms) get their own refs below,
+        # not an "outcomes" label.
+        cited_elsewhere = {req.case_id} | {b.limit_id for b in pack.bookings}
         for p in metrics.pairs:
             if (p.ad_id, p.scope_id) not in funded and "secondary_fails_limit" not in p.reasons:
                 continue
             for sid in p.primary.source_ids:
-                if sid not in seen:
+                if sid not in seen and sid not in cited_elsewhere:
                     seen.add(sid)
                     refs.append({"source_id": sid, "detail": f"{p.ad_id}@{p.scope_id} outcomes ({p.primary.formula})"})
             for sid in p.secondary.source_ids:
                 if sid not in seen:
                     seen.add(sid)
                     refs.append({"source_id": sid, "detail": f"{p.ad_id}@{p.scope_id} {p.secondary.name} {p.secondary.formula}"})
+        # Booking terms first, so the chosen booking is cited with its signed text.
+        for b in pack.bookings:
+            if b.limit_id not in seen:
+                seen.add(b.limit_id)
+                refs.append({"source_id": b.limit_id, "detail": f"{b.ad_id}@{b.scope_id} signed terms: {b.quote}"})
         for l in alloc.lines:
             for sid in l.source_ids:
                 if sid not in seen:
                     seen.add(sid)
                     refs.append({"source_id": sid, "detail": f"cap for {l.ad_id}@{l.scope_id}"})
+        # Terms read from the question are cited to the request itself (RULES.md #20).
+        for c in pack.shared_caps:
+            refs.append({"source_id": req.case_id, "detail": c.quote})
+        for quote in dict.fromkeys(u.quote for u in pack.unit_values):
+            refs.append({"source_id": req.case_id, "detail": quote})
         for c in comparisons:
             refs.append({"source_id": c["comparison_id"], "detail": "completed comparison"})
 
@@ -108,6 +121,8 @@ def compose(pack: EvidencePack, metrics: MetricsResult, alloc: AllocationResult,
             parts.append(f"Fund {l.ad_id} in {l.scope_id} with ${num(l.amount_usd)} "
                          f"({p.primary.name} {num(p.primary.value)}, {p.secondary.name} {num(p.secondary.value)}%; "
                          f"limited by {l.binding.replace('_', ' ')}).")
+        if alloc.booking_notes:
+            parts.append("Only one whole booking can be made: " + "; ".join(alloc.booking_notes) + ".")
         failing = [p for p in metrics.pairs if "secondary_fails_limit" in p.reasons]
         if failing:
             parts.append("Not funded because they miss the secondary limit: "
@@ -118,7 +133,8 @@ def compose(pack: EvidencePack, metrics: MetricsResult, alloc: AllocationResult,
         if alloc.unallocated_usd > 0:
             parts.append(f"${num(alloc.unallocated_usd)} stays unallocated.")
         if not alloc.lines:
-            parts.insert(0, "No eligible placement meets the secondary limit with room to spend.")
+            parts.insert(0, "No signed booking qualifies." if alloc.booking_notes
+                         else "No eligible placement meets the secondary limit with room to spend.")
 
         result = CaseResult(
             case_id=req.case_id,

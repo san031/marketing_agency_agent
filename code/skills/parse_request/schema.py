@@ -18,14 +18,14 @@ class _Strict(BaseModel):
 class Closure(_Strict):
     quote: str = Field(description="The question's words saying it is closed, word for word.")
     region: Optional[str] = Field(description="Closed region as in the scope list, only if the whole market is closed.")
-    scope_ids: list[str] = Field(description="Scopes in that closed region; [] for a narrower closure.")
+    scope_ids: list[str] = Field(description="Every scope in that closed region, eligible or not; [] for a narrower closure.")
     ad_ids: list[str] = Field(description="Ads the closure names, from the ad list; [] if none.")
 
 
 class TestPricing(_Strict):
     quote: str
-    media_per_arm_usd: Optional[float] = Field(description="Media cost per arm as stated.")
-    min_media_per_arm_usd: Optional[float] = Field(description="Minimum media per arm as stated.")
+    media_per_arm_usd: Optional[float] = Field(description="Per-arm amount the question says a test costs or can be reserved at.")
+    min_media_per_arm_usd: Optional[float] = Field(description="Per-arm amount the question says is required, a minimum, or 'at least'.")
     one_time_fees_usd: list[float] = Field(description="One-time fees, e.g. setup or production.")
     arms: Optional[int] = Field(description="Number of arms if stated.")
     price_in_missing_source: bool = Field(description="True if the question points to a quote, sheet or timeline whose numbers it does not give.")
@@ -56,7 +56,7 @@ Ask = Literal[
 
 class Intent(_Strict):
     summary: str = Field(description="One sentence: what the client wants decided.")
-    markets_to_book: list[str] = Field(description="Regions the question asks to book, exactly as written in the scope list.")
+    markets_to_book: list[str] = Field(description="Regions the question names and asks to book, fund, allocate, commit, reserve or fill, written as in the scope list; [] if none is named.")
     closures: list[Closure]
     min_confirmed_outcomes: Optional[int]
     test_pricing: Optional[TestPricing]

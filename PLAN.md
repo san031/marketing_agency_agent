@@ -28,7 +28,9 @@ The full challenge rules are in `problem_statement.md`, `README.md`, `SUBMISSION
 - Use `.venv/Scripts/python.exe` (Python 3.12.10, pydantic 2.14.4, openai 3.68.0).
 - Set `PYTHONIOENCODING=utf-8` when printing dataset text on Windows.
 - `.env` holds `OPENAI_API_KEY`. Never open or print it.
-- Branch `main`. `output.csv`, `log.txt`, `.env` and `.venv` are gitignored.
+- Branch `main`. `output.csv`, `log.txt`, `.env` and `.venv` are gitignored. So are `COMPROMISES.md` (uncommitted `.gitignore` change) and every `*.json` except `code/tests/gold_intents.json` (exception added 2026-12-13, user OK).
+- Last commit `486bc58 v1.1`. Steps 5 and 6 are uncommitted; the user is committing them (2026-12-13).
+- Companion files: `REMAINING_STEPS.md` (steps 5–23), `COMPROMISES.md` (one section per session and step; read it before starting a step), `SUMMARY_v1.1_step6.md` (current hand-off, with §9 "Decisions that can hurt the architecture"; `SUMMARY_v1.1_step5.md` and `SUMMARY_v1.1.md` are superseded).
 
 **v1.0: done and verified (no model calls)**
 - Pipeline: evidence (`data/store.py` with the `as_of` cut) → metrics → greedy allocation → template composer → validator → CSV writer, with a trace per case in `code/traces/`.
@@ -36,7 +38,7 @@ The full challenge rules are in `problem_statement.md`, `README.md`, `SUBMISSION
 - `tests/test_store_asof.py`: passes on all 537 requests and fails when the cut is broken.
 - `tests/test_output_csv.py`: checks header, 500 rows, `case_id` coverage, JSON shape, UTF-8, LF, and `unallocated_budget_usd` written as a plain number (`15`, not `15.0`; fixed in `csv_writer.py` on 2026-12-13). `--self-test` builds 18 broken copies in a temp folder and confirms each is rejected with the right message.
 - Full run: 500 valid rows, 0 validator issues (last run 2026-12-13, after the spending-room change).
-- Run: `python code/main.py` · `python code/tests/test_samples.py --verbose` · `python code/tests/test_store_asof.py` · `python code/tests/test_output_csv.py [--self-test]`.
+- Run: `python code/main.py` · `python code/tests/test_samples.py --verbose` · `python code/tests/test_store_asof.py` · `python code/tests/test_output_csv.py [--self-test]` · `python code/tests/test_booking_terms.py` · `python code/tests/test_parse_check.py` (after Parser changes).
 - Code map:
   - `code/core/`: contracts, trace, pipeline, csv_writer, `config.py`, `llm/` (v1.1)
   - `code/data/store.py`
@@ -53,13 +55,29 @@ The full challenge rules are in `problem_statement.md`, `README.md`, `SUBMISSION
   - `code/core/llm/openai_client.py`: `responses.parse`, `store=False`, `prompt_cache_key`, SDK `max_retries=3`; incomplete, refusal or missing parse → `LLMOutputError` with usage. Known gap: an SDK-side parse failure loses that call's usage.
   - `code/core/llm/__init__.py` (`make_client`, lazy openai import); `requirements.txt` adds `openai>=3.68,<4`.
 - **Parser files: written 2026-12-13, checked offline, not wired into the pipeline.** `skills/parse_request/`:
-  - `instructions.md` (rules 1–10; rule 10 = markets to book), `schema.py` (`Intent`, strict schema, `CHECKED_FIELDS`, `SHOWN_FIELDS`), `SKILL.md`.
-  - `skill.py`: `run()` → `Intent` or `None`; `check()` verifies the model's answer in Python. Failures drop the item (issues `parse_unquoted`, `parse_unknown_id`, `parse_unstated_number`, `parse_bad_date`, `parse_closed_market`). Repairs with exactly one answer are trace decisions (`parse_repaired`): case/spacing of IDs and regions; a test price or result date whose quote is off but whose numbers or date are written in the question. Closures, conditions and minimum outcomes are drop-only.
-  - Checks: strict schema (5 objects, all fields required, no extras); 22/22 made-up-Intent and fake-client checks on c04, c121, c88.
+  - `instructions.md` (rules 1–10; step 6 generalized rules 4, 5 and 10), `schema.py` (`Intent`, strict schema, `CHECKED_FIELDS`, `SHOWN_FIELDS`), `SKILL.md`.
+  - `skill.py`: `run()` → `Intent` or `None`; `check()` verifies the model's answer in Python. Failures drop the item (issues `parse_unquoted`, `parse_unknown_id`, `parse_unstated_number`, `parse_bad_date`, `parse_closed_market`). Repairs with exactly one answer are trace decisions (`parse_repaired`): case/spacing of IDs and regions; a test price or result date whose quote is off but whose numbers or date are written in the question. Closures, conditions and minimum outcomes are drop-only. A closure missing some of its region's scopes is flagged `parse_closure_incomplete` and kept as given (step 6).
+  - Checks: strict schema (5 objects, all fields required, no extras); 22/22 made-up-Intent and fake-client checks on c04, c121, c88 (step 3, scratch); `code/tests/test_parse_check.py` (step 6, repo test).
 - **Shared caps and spending room: done 2026-12-13.** `skills/evidence/question_caps.py` reads the shared cap from the question in Python; `allocate()` uses the room formula; validator `shared_cap_exceeded`. Full run vs the previous output: 30 cases changed: 9 shared-cap overspends fixed ($15 each now unallocated), 16 of 18 no-cap/no-limit cases now funded ($1,940 moved), and 5 cases with one uncapped scope where only the weaker ad has a signed limit (c70, c74, c348, c422, c634; user kept the formula).
 - **Spec for v1.1 (user, 2026-12-13).** Pass checks: every JSON cell parses and matches the format; the parsed intent (open/closed scopes, test prices, deadline) is correct on the 37 samples; traces record token counts. Config stays TOML (not YAML). Intent answer key: `code/tests/gold_intents.json` + `code/tests/test_intent.py`, the user reviews the 37 entries.
 
 ## 3. Next steps
+
+**5-hour plan (agreed 2026-12-13): finish v1.1, then the full v1.2 from the roadmap, then submit.**
+
+| Time | Work |
+|---|---|
+| 0:00–0:45 | v1.1 step 5: question and ad-limit text that moves money (26 graded cases: 10 single blocks, 10 contribution terms in `ad_limits.reason`, 6 contribution stated in the question) |
+| 0:45–1:35 | v1.1 steps 6–8: Parser rules, answer key for 37 samples + 8 graded only, one paid Parser run (~$0.10) |
+| 1:35–2:00 | v1.1 steps 9 and 12: wire the Parser into `pipeline.py`; runner with token counts |
+| 2:00–2:30 | v1.1 step 11: model Composer. Step 10 shrinks to test cost and timing (RULES #16–17); the other what-ifs move to v1.4 |
+| 2:30–3:10 | v1.2: `skills/creative_inspect/` (frames, astra, cached) |
+| 3:10–3:30 | Step 13: full run on 500 cases (~$1–2) |
+| 3:30–4:20 | v1.2: `evaluation/main.py` + `checks.py`, then `evaluation.md`, `usage_report.md` and README |
+| 4:20–4:50 | Packaging; `code.zip` extracted to a clean folder and run; **submit** |
+| 4:50–5:00 | Buffer |
+
+If time runs short, drop the Creative Inspector first. Each block still ends with its check, and the user approves rule texts and each paid run.
 
 **Lessons from 2026-12-13 that shape the rest of v1.1**
 - **Question text does move money.** The first scan said it didn't, because it only looked for twists we already knew. A scan of sentence patterns found the shared cap (18 graded questions, 9 overspent). The 500 questions are built from templates: 625 sentence patterns, 75 of them in 5+ questions, and 389 questions use at least one of those. Reviewing patterns, not single questions, is how to find the rest.
@@ -74,18 +92,28 @@ The full challenge rules are in `problem_statement.md`, `README.md`, `SUBMISSION
 3. ✅ Parser files (`schema.py`, `skill.py`, `SKILL.md`, `instructions.md` rules 1–10), checked offline 22/22.
 4. ✅ Shared caps read in Python, spending-room formula, validator `shared_cap_exceeded`. Full run: 0 issues, 30 cases changed, all explained.
 5. ▶ **Template review ($0).** Tag each of the 75 repeated sentence patterns as *no effect*, *text only* or *moves money*. Show the table first.
+   - **Done 2026-12-13:** table shown (re-derived: 652 patterns, 71 in 5+ questions; 37 no effect, 17 text only, 14 move money). Found that `ad_limits.reason` text also moves money. `skills/evidence/booking_terms.py` + RULES #31b + validator `booking_split`, `booking_net_not_positive`, `terms_unparsed`; shared-cap and question terms now cited to the case. Full run: 0 issues, 37/37; 25 cases changed money (10 single blocks, 9 reservations, 6 question terms; c470 stays $0, both nets negative), 19 changed citations only.
+   - **Fixes, 2026-12-13:** new `code/tests/test_booking_terms.py` (4 cases end to end, as_of handling, 3 validator checks; run after logic changes); citations: the chosen booking is cited with its signed text, no case_id under an "outcomes" label; "net -$X"; `evaluation.md` section 4 (the 26 cases) and 6 stale section-3 rows fixed. `decision_metrics` keeps historical values (user decision). Full run: no money change; 0 issues; all four tests pass.
+   - **Left in step 5:** the "Account note: Use the available room in each approved market" pattern (34) and the "placement review" pattern (20); recheck "Require at least N confirmed outcomes" on c70 and c74; review the other `ad_limits.reason` templates (214).
    - Patterns already seen: "Use delivery_# as the reference extract" (57), "Require at least # confirmed outcomes" (40), "Account note: Use the available room in each approved market…" (34), "The shared cap…" (18, done).
    - For each *moves money* pattern: a Python reader where the wording is fixed, and a validator check that reads the question, so all 500 are checked at no cost.
    - **Check:** 37/37 still pass; full-run diff shows only cases the new checks explain.
-6. ☐ **Parser rules, generalized.** Proposed and waiting for the user:
+6. ▶ **Parser rules, generalized.** Written 2026-12-13 (third session) on the user's "go ahead", using the texts proposed in `SUMMARY_v1.1_step5.md` §7 (`instructions.md`, schema descriptions, `SKILL.md`). The diff was not shown before writing (COMPROMISES.md S6-C1):
    - rule 10 rewritten: a region counts only if named with a booking verb; short forms of exactly one listed region count; regions named as blockers, background or accounting are left out; if no region is named, `[]`.
-   - rule 4: list every scope in a closed region.
+   - rule 4: list every scope in a closed region, eligible or not. `check()` flags a closure that misses some of its region's scopes (`parse_closure_incomplete`) and keeps it as given; it never widens a closure (user decision 2026-12-13: widening on a wrong region would move money).
    - rule 5: "required/minimum/at least" → `min_media_per_arm_usd`; "costs/reserve at" → `media_per_arm_usd`.
-   - Also decide whether the Intent gets a `shared_caps` field as a second opinion to the Python reader (lower cap wins on disagreement).
-7. ☐ **Answer key.** `code/tests/gold_intents.json`:
+   - **Check:** new `code/tests/test_parse_check.py` (offline, $0): strict schema, rule texts present, on c04/c19/c23 a partial or empty closure is flagged and kept, a complete one is clean, a closed region stays out of markets, an unquoted closure is dropped; c35 narrower closure unchanged. Fails (5 problems) if the auto-widening is put back. All five tests pass.
+   - **Known gap:** Python does not enforce rule 10's "short form of exactly one listed region" (it only accepts listed names); overlaps such as New York / New York City and Boston / Massachusetts are where it could matter.
+   - **To close step 6 (user):** (1) review `git diff code/skills/parse_request/` before step 8 (S6-C1); (2) decide whether the Intent gets `shared_caps` (and bookings / unit values) as a second opinion to the Python readers, lower cap winning on disagreement (S6-C6). Agent recommends no: the wordings are fixed, the readers cover all 500, and `shared_cap_unparsed` / `terms_unparsed` flag misses.
+   - **Compromises:** COMPROMISES.md, section "Session 2026-12-13 (third session) — Step 6", S6-C1 to S6-C7 (2 resolved, 1 accepted, 4 open).
+7. ▶ **Answer key.** `code/tests/gold_intents.json`:
+   - **Started 2026-12-13 (fourth session).** `.gitignore` exception `!code/tests/gold_intents.json` added (user OK). S6-C1 (diff review) and S6-C6 (`shared_caps` field) to settle before step 8. Plan: draft gold_intents.json (45+ cases) → user reviews the 37 sample entries → `test_intent.py` (offline, $0).
+   - **Case facts found this session:** no case lists two regions where one name contains the other, so New York / New York City never meet in one case; the overlap cases are short forms: "New York" with only "New York City" listed (c164, c305, c50, c88), "LA" with Los Angeles + Orange County listed (c513; nested pair also in c23, c122, c232). Duplicate questions: c121 = c414, c91 = c113, c122 = c446.
    - The 37 samples plus the 8 graded (c121, c91, c88, c433, c55, c513, c209, c43), plus one or two cases per template from step 5. These replace the random holdout.
    - Every expected value follows from a written rule, with no per-case rulings.
    - Then `code/tests/test_intent.py`: it fails on `CHECKED_FIELDS` and shows `SHOWN_FIELDS`.
+   - **From step 6:** include cases for each new rule: c13 and c19 → `markets_to_book: []`; per-arm minimums (c121, c91, c637) vs a per-arm cost (c636); at least one overlapping-region case (New York / New York City, or a nested region) for rule 10's short-form clause (S6-C4, S6-C5).
+   - ~~Before writing: add the `.gitignore` exception~~ done 2026-12-13 (`git check-ignore` confirms the key is tracked, other `*.json` stay ignored).
 8. ☐ **First paid run of the Parser** (luna; about $0.10 for 45–60 cases).
    - `test_intent.py --live` saves the Intents to a cache, so reruns are free.
    - Fix the prompt, then repeat.
@@ -95,6 +123,7 @@ The full challenge rules are in `problem_statement.md`, `README.md`, `SUBMISSION
    - A closed market becomes a $0 scope cap.
    - A closed dealer or ad becomes a $0 ad limit.
    - A minimum number of outcomes blocks funding.
+   - **From step 6:** decide what a closure flagged `parse_closure_incomplete` does: close by region, apply as listed, or not apply. As listed, money can still go to the closed region's other scopes (S6-C3).
    - This is a safeguard only: all 4 sample closures are already in the data (c04, c19, c23 as $0 caps; c35 as `ad-limit_07`), and no graded request has a real closure. c209 ("nearly out of demo slots") and c513 ("If the placement is blocked") must close nothing.
    - **Check:** 37/37; diff explained.
 10. ☐ **`skills/metrics_allocation/calculations.py`.** What-ifs in Python:

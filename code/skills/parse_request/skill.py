@@ -10,6 +10,7 @@ Checks (each drop is a trace issue with its code):
   parse_unknown_id       a region, scope or ad is not in the case's lists -> dropped
   parse_unstated_number  a price or minimum is not written in its quote/the question -> set to null
   parse_bad_date         result date is not YYYY-MM-DD -> date set to null
+  parse_closure_incomplete  a closed region's scope_ids miss some of its scopes (rule 4) -> flagged, kept as given
   parse_closed_market    a region is in both markets_to_book and closures -> kept in closures only (rule 10)
   parse_repaired         (a decision, not an issue) a fix with exactly one answer:
                          case/spacing of a listed ID or region, or a test price or
@@ -166,6 +167,12 @@ def check(intent: Intent, pack: EvidencePack, trace: CaseTrace) -> Intent:
                 trace.issue("parse_unknown_id", f"closure: scope {fixed} is not in closed region {region!r}")
             elif fixed not in scope_ids:
                 scope_ids.append(fixed)
+        if region is not None:   # rule 4: flag only; widening a closure would move money on a wrong region
+            full = [s.scope_id for s in pack.scopes if s.region == region]
+            missing = [sid for sid in full if sid not in scope_ids]
+            if missing:
+                trace.issue("parse_closure_incomplete",
+                            f"closure {region!r}: scope_ids {scope_ids} miss {missing} (rule 4); kept as given")
         closures.append(Closure(quote=c.quote, region=region, scope_ids=scope_ids,
                                 ad_ids=known_ads(c.ad_ids, "closure.ad_ids")))
     closed = {c.region for c in closures if c.region}

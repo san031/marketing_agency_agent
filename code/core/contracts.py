@@ -118,6 +118,32 @@ class SharedCap(BaseModel):
     quote: str  # the question's sentences it was read from
 
 
+class Booking(BaseModel):
+    """A whole booking signed in an ad limit's reason text (PLAN.md §3 step 5).
+
+    block: book at most one, at exactly price_usd; rank by projected outcomes.
+    reservation: one full-budget alternative valued at contribution_usd per order;
+    fund only if its projected net value is positive.
+    """
+
+    kind: Literal["block", "reservation"]
+    ad_id: str
+    scope_id: str
+    limit_id: str
+    price_usd: float
+    contribution_usd: Optional[float] = None
+    quote: str
+
+
+class UnitValue(BaseModel):
+    """A per-ad contribution per qualifying outcome stated in the question."""
+
+    ad_id: str
+    value_usd: float
+    effective_on: date
+    quote: str
+
+
 class AbArm(BaseModel):
     comparison_id: str
     arm_id: str
@@ -164,6 +190,8 @@ class EvidencePack(BaseModel):
     secondaries: list[SecondaryReport] = Field(default_factory=list)
     limits: list[AdLimit] = Field(default_factory=list)
     shared_caps: list[SharedCap] = Field(default_factory=list)  # from the question, in force at as_of
+    bookings: list[Booking] = Field(default_factory=list)  # from the ad limits in force
+    unit_values: list[UnitValue] = Field(default_factory=list)  # from the question, in force at as_of
     ab_arms: list[AbArm] = Field(default_factory=list)
     video_segments: list[VideoSegment] = Field(default_factory=list)
     peer_ads: list[Ad] = Field(default_factory=list)
@@ -223,6 +251,7 @@ class AllocationResult(BaseModel):
     lines: list[AllocationLine] = Field(default_factory=list)
     unallocated_usd: float
     notes: list[str] = Field(default_factory=list)
+    booking_notes: list[str] = Field(default_factory=list)  # one line per booking considered, for the rationale
 
 
 class ValidationIssue(BaseModel):
