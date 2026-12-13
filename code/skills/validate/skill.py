@@ -7,14 +7,20 @@ from __future__ import annotations
 
 from collections import defaultdict
 
+from typing import TYPE_CHECKING
+
 from core.contracts import CaseResult, EvidencePack, MetricsResult, ValidationIssue
 from core.trace import CaseTrace
-from skills.metrics_allocation.skill import _limit_dollars, _limit_in_force, booking_projection
+from skills.metrics_allocation.skill import _limit_dollars, _limit_in_force, booking_projection, closed_places
+
+if TYPE_CHECKING:
+    from skills.parse_request.schema import Intent
 
 TOL = 0.01
 
 
-def validate(row: CaseResult, pack: EvidencePack, metrics: MetricsResult, trace: CaseTrace) -> list[ValidationIssue]:
+def validate(row: CaseResult, pack: EvidencePack, metrics: MetricsResult, trace: CaseTrace,
+             intent: "Intent | None" = None) -> list[ValidationIssue]:
     with trace.stage("validate") as st:
         issues: list[ValidationIssue] = []
         req = pack.request
@@ -40,9 +46,16 @@ def validate(row: CaseResult, pack: EvidencePack, metrics: MetricsResult, trace:
             p = pair.get((ad, sid))
             if p is None or not p.fundable:
                 issues.append(ValidationIssue(code="pair_not_fundable", detail=f"{ad}@{sid}"))
+        closed_scopes, closed_pairs = closed_places(pack, intent)   # empty without an Intent
         for a in row.allocations:
             ad, sid, amt = a["ad_variant_id"], a["scope"]["scope_id"], float(a["allocation_usd"])
+            if sid in closed_scopes or (ad, sid) in closed_pairs:
+                issues.append(ValidationIssue(code="closed_in_question", detail=f"{ad}@{sid} {amt}"))
             p = pair.get((ad, sid))
+            if (p is not None and metrics.min_confirmed_outcomes is not None
+                    and (p.outcomes or 0) < metrics.min_confirmed_outcomes):
+                issues.append(ValidationIssue(code="below_min_outcomes",
+                                              detail=f"{ad}@{sid}: {p.outcomes} < {metrics.min_confirmed_outcomes}"))
             lim = _limit_in_force(pack, ad, sid)
             lim_room = _limit_dollars(lim, p) if (lim and p) else None
             if lim_room is not None and amt > lim_room + TOL:

@@ -81,7 +81,13 @@ def main() -> int:
         ("rule 10 booking verb", "asks you to book, fund, allocate, commit, reserve or fill something there."),
         ("rule 10 short form", "A short form of exactly one listed region counts as that region"),
         ("rule 10 exclusions", "background, blockers or accounting."),
-        ("rule 10 empty", "(\"both markets\", \"commit now\"), use []."),
+        ("rule 10 plain words (step 7 ruling B)",
+         "Plain words for placing money count the same way (buy, split, renew, take the balance, a rollout, funding for a slot)"),
+        ("rule 10 describing regions (step 7 ruling A)",
+         "A region that only describes the evidence, a team, a reviewer or a buyer"),
+        ("rule 10 empty", "(\"both markets\", \"each approved market\", \"commit now\"), use []."),
+        ("rule 10 per region (step 8)", "Check this for each region on its own:"),
+        ("rule 10 never from the list (step 8)", "Never take a region from the scope list that the question does not write."),
     ]:
         check(text in ins, f"instructions.md: {label} missing: {text!r}")
 
@@ -141,12 +147,29 @@ def main() -> int:
     check(c is not None and c.region is None and c.scope_ids == [] and not tr.issues,
           f"case_35: narrower closure changed: {c}, {tr.issues}")
 
+    # markets_to_book must be written in the question (parse_unnamed_market, step 8)
+    reqs.update({r.case_id: r for r in store.load_requests(DEFAULT_DATASET / "marketing_requests.csv")})
+    for cid, market, kept in [
+        ("case_17", "Nashik", False),          # never written: dropped
+        ("case_02", "New York City", True),    # short form "New York"
+        ("case_513", "Los Angeles", True),     # initials "LA"
+        ("case_433", "United States", True),   # initials "US"
+        ("case_15", "designated area B", True),  # "area B"
+        ("case_14", "US Eastern", True),       # "Eastern"
+    ]:
+        pack = evidence.run(reqs[cid], store, CaseTrace(cid))
+        tr = CaseTrace(cid)
+        out = parser.check(intent(markets_to_book=[market]), pack, tr)
+        check((out.markets_to_book == [market]) == kept
+              and ("parse_unnamed_market" in codes(tr.issues)) == (not kept),
+              f"{cid}: market {market!r} kept={out.markets_to_book}, issues {tr.issues}, expected kept={kept}")
+
     if failures:
         print(f"FAIL: {len(failures)} problem(s)")
         for f in failures:
             print("  -", f)
         return 1
-    print("PASS: schema strict, step 6 rule texts present, check() closures on c04, c19, c23, c35")
+    print("PASS: schema strict, step 6 rule texts present, check() closures on c04, c19, c23, c35, market naming on 6 cases")
     return 0
 
 

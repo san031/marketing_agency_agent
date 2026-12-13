@@ -112,6 +112,12 @@ def compose(pack: EvidencePack, metrics: MetricsResult, alloc: AllocationResult,
             refs.append({"source_id": req.case_id, "detail": c.quote})
         for quote in dict.fromkeys(u.quote for u in pack.unit_values):
             refs.append({"source_id": req.case_id, "detail": quote})
+        # Conditions read from the question by the Parser (v1.1), cited to the request.
+        if metrics.min_confirmed_outcomes is not None:
+            refs.append({"source_id": req.case_id,
+                         "detail": f"question requires at least {metrics.min_confirmed_outcomes} confirmed outcomes"})
+        for note in alloc.closed_notes:
+            refs.append({"source_id": req.case_id, "detail": f"closed in the question: {note}"})
         for c in comparisons:
             refs.append({"source_id": c["comparison_id"], "detail": "completed comparison"})
 
@@ -130,11 +136,24 @@ def compose(pack: EvidencePack, metrics: MetricsResult, alloc: AllocationResult,
         pending = [p for p in metrics.pairs if any(r.endswith("_pending") for r in p.reasons)]
         if pending:
             parts.append("Pending at cutoff: " + ", ".join(f"{p.ad_id}@{p.scope_id}" for p in pending) + ".")
+        # From the question's Intent (v1.1); empty without one, so v1.0 text is unchanged.
+        below = [p for p in metrics.pairs if "below_min_outcomes" in p.reasons]
+        if below:
+            parts.append(f"Below the question's minimum of {metrics.min_confirmed_outcomes} confirmed outcomes: "
+                         + ", ".join(f"{p.ad_id}@{p.scope_id} ({p.outcomes})" for p in below) + ".")
+        if alloc.closed_notes:
+            parts.append("Closed in the question, not funded: " + "; ".join(alloc.closed_notes) + ".")
         if alloc.unallocated_usd > 0:
             parts.append(f"${num(alloc.unallocated_usd)} stays unallocated.")
         if not alloc.lines:
-            parts.insert(0, "No signed booking qualifies." if alloc.booking_notes
-                         else "No eligible placement meets the secondary limit with room to spend.")
+            if alloc.booking_notes:
+                lead = "No signed booking qualifies."
+            elif below or alloc.closed_notes:   # v1.1: the question's own conditions also block funding
+                lead = ("No eligible placement meets the secondary limit and the question's conditions "
+                        "with room to spend.")
+            else:
+                lead = "No eligible placement meets the secondary limit with room to spend."
+            parts.insert(0, lead)
 
         result = CaseResult(
             case_id=req.case_id,

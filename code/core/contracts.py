@@ -245,6 +245,7 @@ class AllocationLine(BaseModel):
 
 class MetricsResult(BaseModel):
     pairs: list[PairMetrics] = Field(default_factory=list)
+    min_confirmed_outcomes: Optional[int] = None  # from the Intent (v1.1), for the rationale
 
 
 class AllocationResult(BaseModel):
@@ -252,6 +253,7 @@ class AllocationResult(BaseModel):
     unallocated_usd: float
     notes: list[str] = Field(default_factory=list)
     booking_notes: list[str] = Field(default_factory=list)  # one line per booking considered, for the rationale
+    closed_notes: list[str] = Field(default_factory=list)  # closures read from the question (v1.1), for the rationale
 
 
 class ValidationIssue(BaseModel):

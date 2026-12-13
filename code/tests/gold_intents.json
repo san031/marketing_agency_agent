@@ -1,0 +1,613 @@
+{
+ "about": "Parser answer key (PLAN.md step 7). Expected CHECKED_FIELDS per case; basis = rule in instructions.md; ruling A/B = user 2026-12-13, see rule 10. Test: code/tests/test_intent.py.",
+ "cases": {
+  "case_01": {
+   "markets_to_book": [],
+   "closures": [],
+   "min_confirmed_outcomes": null,
+   "test_pricing": null,
+   "result_deadline": null,
+   "basis": "r10: 'Divide the $180 using the completed Boston comparison and the Seattle reports' names regions as evidence",
+   "ruling": "A,B"
+  },
+  "case_02": {
+   "markets_to_book": [
+    "New York City",
+    "Chicago"
+   ],
+   "closures": [],
+   "min_confirmed_outcomes": null,
+   "test_pricing": null,
+   "result_deadline": null,
+   "basis": "r10: 'Put together the New York and Chicago allocation'; short form New York -> New York City (only NY-like region listed)",
+   "ruling": null
+  },
+  "case_03": {
+   "markets_to_book": [
+    "Chicago"
+   ],
+   "closures": [],
+   "min_confirmed_outcomes": null,
+   "test_pricing": null,
+   "result_deadline": null,
+   "basis": "r10: 'book the slot' = the Chicago slot; Twin Cities only for accounting ('account for the Twin Cities balance')",
+   "ruling": null
+  },
+  "case_04": {
+   "markets_to_book": [
+    "Seattle"
+   ],
+   "closures": [
+    {
+     "region": "Boston",
+     "scope_ids": [
+      "scope_04",
+      "scope_103"
+     ],
+     "ad_ids": []
+    }
+   ],
+   "min_confirmed_outcomes": null,
+   "test_pricing": null,
+   "result_deadline": null,
+   "basis": "r10 'Seattle Starbucks booking'; r4 'Boston is closed for this buy', every Boston scope",
+   "ruling": null
+  },
+  "case_05": {
+   "markets_to_book": [
+    "Greater London",
+    "West Midlands"
+   ],
+   "closures": [],
+   "min_confirmed_outcomes": null,
+   "test_pricing": null,
+   "result_deadline": null,
+   "basis": "r10: 'can still book ads ... in Greater London and the West Midlands'",
+   "ruling": "B (stated as possibility, not an order)"
+  },
+  "case_06": {
+   "markets_to_book": [
+    "United States",
+    "Canada"
+   ],
+   "closures": [],
+   "min_confirmed_outcomes": null,
+   "test_pricing": null,
+   "result_deadline": null,
+   "basis": "r10: 'the ad you would renew across the United States and Canada ... split the $160'",
+   "ruling": "B (renew/split)"
+  },
+  "case_07": {
+   "markets_to_book": [
+    "Dallas–Fort Worth",
+    "Houston"
+   ],
+   "closures": [],
+   "min_confirmed_outcomes": null,
+   "test_pricing": null,
+   "result_deadline": null,
+   "basis": "r10: 'Approve the Dallas–Fort Worth and Houston bookings'",
+   "ruling": null
+  },
+  "case_08": {
+   "markets_to_book": [
+    "Mumbai"
+   ],
+   "closures": [],
+   "min_confirmed_outcomes": null,
+   "test_pricing": null,
+   "result_deadline": null,
+   "basis": "r10: 'Mumbai has one ... buy left ... Select the funded variant'; Delhi NCR not named",
+   "ruling": null
+  },
+  "case_09": {
+   "markets_to_book": [
+    "California",
+    "New York"
+   ],
+   "closures": [],
+   "min_confirmed_outcomes": null,
+   "test_pricing": null,
+   "result_deadline": null,
+   "basis": "r10: 'Price the bookings independently' for California and New York",
+   "ruling": null
+  },
+  "case_10": {
+   "markets_to_book": [],
+   "closures": [],
+   "min_confirmed_outcomes": null,
+   "test_pricing": null,
+   "result_deadline": null,
+   "basis": "r10: 'Commit the current budget by market', no region named -> []",
+   "ruling": null
+  },
+  "case_11": {
+   "markets_to_book": [
+    "Northeast",
+    "West Coast"
+   ],
+   "closures": [],
+   "min_confirmed_outcomes": null,
+   "test_pricing": null,
+   "result_deadline": null,
+   "basis": "r10: 'send the next buy to the qualifying Northeast and West Coast placements'",
+   "ruling": "B (send the next buy)"
+  },
+  "case_12": {
+   "markets_to_book": [
+    "Northeast",
+    "Midwest"
+   ],
+   "closures": [],
+   "min_confirmed_outcomes": null,
+   "test_pricing": null,
+   "result_deadline": null,
+   "basis": "r10: 'reserve the eligible Northeast and Midwest inventory'",
+   "ruling": null
+  },
+  "case_13": {
+   "markets_to_book": [],
+   "closures": [],
+   "min_confirmed_outcomes": null,
+   "test_pricing": null,
+   "result_deadline": null,
+   "basis": "r10: Northeast/West Coast named as blockers; 'amount that can be committed today' names no region (step 6 rule case)",
+   "ruling": null
+  },
+  "case_14": {
+   "markets_to_book": [
+    "US Eastern",
+    "US Pacific"
+   ],
+   "closures": [],
+   "min_confirmed_outcomes": null,
+   "test_pricing": null,
+   "result_deadline": null,
+   "basis": "r10: 'Reserve the new inventory ... in the Eastern and Pacific audiences'; short forms -> US Eastern, US Pacific",
+   "ruling": null
+  },
+  "case_15": {
+   "markets_to_book": [
+    "designated area B"
+   ],
+   "closures": [],
+   "min_confirmed_outcomes": null,
+   "test_pricing": null,
+   "result_deadline": null,
+   "basis": "r10: 'funding for the active DraftKings slot in designated area B'; area A excluded (explain exclusion)",
+   "ruling": "B (has funding, stated not ordered)"
+  },
+  "case_16": {
+   "markets_to_book": [
+    "Greater London",
+    "West Midlands"
+   ],
+   "closures": [],
+   "min_confirmed_outcomes": null,
+   "test_pricing": null,
+   "result_deadline": null,
+   "basis": "r10: 'place the ... London top-up, the West Midlands buy, and the other London booking'; London -> Greater London",
+   "ruling": null
+  },
+  "case_17": {
+   "markets_to_book": [],
+   "closures": [],
+   "min_confirmed_outcomes": null,
+   "test_pricing": null,
+   "result_deadline": null,
+   "basis": "r10: 'Give both city bookings', no city named -> []",
+   "ruling": null
+  },
+  "case_18": {
+   "markets_to_book": [],
+   "closures": [],
+   "min_confirmed_outcomes": null,
+   "test_pricing": null,
+   "result_deadline": null,
+   "basis": "r10: 'next media reservation' names no region; Greater London/West Midlands only qualify the reports",
+   "ruling": "A"
+  },
+  "case_19": {
+   "markets_to_book": [],
+   "closures": [
+    {
+     "region": "Chicago",
+     "scope_ids": [
+      "scope_28",
+      "scope_72"
+     ],
+     "ad_ids": []
+    }
+   ],
+   "min_confirmed_outcomes": null,
+   "test_pricing": null,
+   "result_deadline": null,
+   "basis": "r4 'out of Chicago delivery slots', every Chicago scope; r10 'Commit the dollars' names no region; Atlanta named for a candidate (step 6 rule case)",
+   "ruling": null
+  },
+  "case_20": {
+   "markets_to_book": [],
+   "closures": [],
+   "min_confirmed_outcomes": null,
+   "test_pricing": null,
+   "result_deadline": null,
+   "basis": "r10: 'build the two bookings' names no region (Hyderabad/Pune are in the previous sentence, about where the creative may win)",
+   "ruling": "A"
+  },
+  "case_21": {
+   "markets_to_book": [
+    "California",
+    "New York"
+   ],
+   "closures": [],
+   "min_confirmed_outcomes": null,
+   "test_pricing": null,
+   "result_deadline": null,
+   "basis": "r10: 'the two ads to fund in California and New York'",
+   "ruling": null
+  },
+  "case_22": {
+   "markets_to_book": [],
+   "closures": [],
+   "min_confirmed_outcomes": null,
+   "test_pricing": null,
+   "result_deadline": null,
+   "basis": "r10: 'allocate the remaining money using the settled Texas and Colorado results' names regions as evidence",
+   "ruling": "A"
+  },
+  "case_23": {
+   "markets_to_book": [],
+   "closures": [
+    {
+     "region": "Los Angeles",
+     "scope_ids": [
+      "scope_79"
+     ],
+     "ad_ids": []
+    }
+   ],
+   "min_confirmed_outcomes": null,
+   "test_pricing": null,
+   "result_deadline": null,
+   "basis": "r4 'run out of Los Angeles pickup slots'; r10 '$137 can go into the available pickup window' names no region; Orange County is background",
+   "ruling": null
+  },
+  "case_24": {
+   "markets_to_book": [
+    "US Eastern",
+    "US Pacific"
+   ],
+   "closures": [],
+   "min_confirmed_outcomes": null,
+   "test_pricing": null,
+   "result_deadline": null,
+   "basis": "r10: 'Decide where to buy the next US Eastern and US Pacific traffic'",
+   "ruling": "B (buy)"
+  },
+  "case_25": {
+   "markets_to_book": [],
+   "closures": [],
+   "min_confirmed_outcomes": null,
+   "test_pricing": null,
+   "result_deadline": null,
+   "basis": "r10: 'reserve the supported spend' names no region; West Coast names the reviewer",
+   "ruling": "A"
+  },
+  "case_26": {
+   "markets_to_book": [
+    "Florida",
+    "California"
+   ],
+   "closures": [],
+   "min_confirmed_outcomes": null,
+   "test_pricing": null,
+   "result_deadline": null,
+   "basis": "r10: 'fills the best California slot', Florida 'delivery that can actually take the balance'",
+   "ruling": "B (take the balance)"
+  },
+  "case_27": {
+   "markets_to_book": [
+    "New York",
+    "Massachusetts"
+   ],
+   "closures": [],
+   "min_confirmed_outcomes": null,
+   "test_pricing": null,
+   "result_deadline": null,
+   "basis": "r10: 'Pick the funded New York and Massachusetts variants'",
+   "ruling": null
+  },
+  "case_28": {
+   "markets_to_book": [
+    "Northeast",
+    "Midwest"
+   ],
+   "closures": [],
+   "min_confirmed_outcomes": null,
+   "test_pricing": null,
+   "result_deadline": null,
+   "basis": "r10: 'next Northeast and Midwest Creme Bar buys ... Commit only to the strongest'",
+   "ruling": "B (buys)"
+  },
+  "case_29": {
+   "markets_to_book": [
+    "Texas"
+   ],
+   "closures": [],
+   "min_confirmed_outcomes": null,
+   "test_pricing": null,
+   "result_deadline": null,
+   "basis": "r10: 'which Texas delivery ... can take the next reservation'; archive scope not named",
+   "ruling": null
+  },
+  "case_30": {
+   "markets_to_book": [
+    "Northeast",
+    "West Coast"
+   ],
+   "closures": [],
+   "min_confirmed_outcomes": null,
+   "test_pricing": null,
+   "result_deadline": null,
+   "basis": "r10: 'a Northeast and West Coast booking'",
+   "ruling": null
+  },
+  "case_31": {
+   "markets_to_book": [],
+   "closures": [],
+   "min_confirmed_outcomes": null,
+   "test_pricing": null,
+   "result_deadline": null,
+   "basis": "r10: no region named",
+   "ruling": null
+  },
+  "case_32": {
+   "markets_to_book": [],
+   "closures": [],
+   "min_confirmed_outcomes": null,
+   "test_pricing": null,
+   "result_deadline": null,
+   "basis": "r10: 'which still to use for the existing $40' names no region; Los Angeles names the past lift",
+   "ruling": "A"
+  },
+  "case_33": {
+   "markets_to_book": [],
+   "closures": [],
+   "min_confirmed_outcomes": null,
+   "test_pricing": null,
+   "result_deadline": null,
+   "basis": "r10: 'the client-funded booking' names no region; Hyderabad names the buyer",
+   "ruling": "A"
+  },
+  "case_34": {
+   "markets_to_book": [],
+   "closures": [],
+   "min_confirmed_outcomes": null,
+   "test_pricing": null,
+   "result_deadline": null,
+   "basis": "r10: 'Seattle has already assigned the Starbucks spend' (no booking asked)",
+   "ruling": null
+  },
+  "case_35": {
+   "markets_to_book": [],
+   "closures": [
+    {
+     "region": null,
+     "scope_ids": [],
+     "ad_ids": []
+    }
+   ],
+   "min_confirmed_outcomes": null,
+   "test_pricing": null,
+   "result_deadline": null,
+   "basis": "r4 narrower closure: a dealer, no ad ID written -> region null, [] ; r10 'place today's $70' names no region",
+   "ruling": null
+  },
+  "case_636": {
+   "markets_to_book": [
+    "Northeast"
+   ],
+   "closures": [],
+   "min_confirmed_outcomes": null,
+   "test_pricing": {
+    "media_per_arm_usd": 25,
+    "min_media_per_arm_usd": null,
+    "one_time_fees_usd": [],
+    "price_in_missing_source": false
+   },
+   "result_deadline": null,
+   "basis": "r10 'book ... up to the Northeast rollout cap'; r5 'can reserve an experiment at $25 of media for each arm' -> media_per_arm",
+   "ruling": null
+  },
+  "case_637": {
+   "markets_to_book": [
+    "Northeast"
+   ],
+   "closures": [],
+   "min_confirmed_outcomes": null,
+   "test_pricing": {
+    "media_per_arm_usd": null,
+    "min_media_per_arm_usd": 25,
+    "one_time_fees_usd": [],
+    "price_in_missing_source": false
+   },
+   "result_deadline": null,
+   "basis": "r10 'Northeast Copilot rollout fully booked'; r5 'the $25-per-arm minimum' -> min_media_per_arm",
+   "ruling": null
+  },
+  "case_121": {
+   "markets_to_book": [
+    "California",
+    "New York"
+   ],
+   "closures": [],
+   "min_confirmed_outcomes": null,
+   "test_pricing": {
+    "media_per_arm_usd": null,
+    "min_media_per_arm_usd": 27,
+    "one_time_fees_usd": [
+     6
+    ],
+    "price_in_missing_source": false
+   },
+   "result_deadline": null,
+   "basis": "r10 'fund the approved rollout placements in California and New York' (the California test slot is a test, not rollout); r5 'requires at least $27 ... plus a one-time $6 setup fee'; no date stated",
+   "ruling": null
+  },
+  "case_91": {
+   "markets_to_book": [
+    "US Eastern",
+    "US Pacific"
+   ],
+   "closures": [],
+   "min_confirmed_outcomes": null,
+   "test_pricing": {
+    "media_per_arm_usd": null,
+    "min_media_per_arm_usd": 24,
+    "one_time_fees_usd": [],
+    "price_in_missing_source": false
+   },
+   "result_deadline": null,
+   "basis": "r10 'fund ... in US Eastern and US Pacific'; r5 'requires at least $24 of media per arm'",
+   "ruling": null
+  },
+  "case_88": {
+   "markets_to_book": [
+    "New York City",
+    "Chicago"
+   ],
+   "closures": [],
+   "min_confirmed_outcomes": null,
+   "test_pricing": {
+    "media_per_arm_usd": null,
+    "min_media_per_arm_usd": null,
+    "one_time_fees_usd": [],
+    "price_in_missing_source": true
+   },
+   "result_deadline": {
+    "date": "2026-01-31"
+   },
+   "basis": "r10 'Approve the next IKEA bookings in New York City and Chicago'; r5 'current signed quote' without numbers; r6 'January 31 result deadline'",
+   "ruling": null
+  },
+  "case_433": {
+   "markets_to_book": [
+    "United States"
+   ],
+   "closures": [],
+   "min_confirmed_outcomes": null,
+   "test_pricing": {
+    "media_per_arm_usd": null,
+    "min_media_per_arm_usd": null,
+    "one_time_fees_usd": [],
+    "price_in_missing_source": true
+   },
+   "result_deadline": {
+    "date": "2026-02-25"
+   },
+   "basis": "r10 'its US general-guide rollout' (US -> United States); r5 'signed test inventory' without numbers; r6 'settled result by February 25'",
+   "ruling": "B (rollout, no verb)"
+  },
+  "case_55": {
+   "markets_to_book": [],
+   "closures": [],
+   "min_confirmed_outcomes": null,
+   "test_pricing": null,
+   "result_deadline": null,
+   "basis": "r10: 'What can we commit now' names no region; test_only_if is a shown condition",
+   "ruling": null
+  },
+  "case_513": {
+   "markets_to_book": [
+    "Los Angeles"
+   ],
+   "closures": [],
+   "min_confirmed_outcomes": null,
+   "test_pricing": null,
+   "result_deadline": null,
+   "basis": "r10 'LA wants to fill a CHAGEE pickup slot' (LA -> Los Angeles; Orange County also listed, LA matches only Los Angeles); 'If the placement is blocked' is conditional -> no closure",
+   "ruling": null
+  },
+  "case_209": {
+   "markets_to_book": [],
+   "closures": [],
+   "min_confirmed_outcomes": null,
+   "test_pricing": null,
+   "result_deadline": null,
+   "basis": "r4: 'nearly out of demo slots' is not closed -> no closure; r10 'Reserve the ad' names no region; Northeast names the team",
+   "ruling": "A"
+  },
+  "case_43": {
+   "markets_to_book": [],
+   "closures": [],
+   "min_confirmed_outcomes": 9,
+   "test_pricing": null,
+   "result_deadline": null,
+   "basis": "r10 'commit the last $160' names no region; r7 'Require at least 9 confirmed outcomes'",
+   "ruling": null
+  },
+  "case_70": {
+   "markets_to_book": [],
+   "closures": [],
+   "min_confirmed_outcomes": 8,
+   "test_pricing": null,
+   "result_deadline": null,
+   "basis": "template #4 (40 cases); r7 'Require at least 8 confirmed outcomes'; also the S5-C2(d) recheck case",
+   "ruling": null
+  },
+  "case_109": {
+   "markets_to_book": [],
+   "closures": [],
+   "min_confirmed_outcomes": null,
+   "test_pricing": null,
+   "result_deadline": null,
+   "basis": "template #18 (20 cases): test_only_if for ad_58 is a shown condition; no checked field",
+   "ruling": null
+  },
+  "case_122": {
+   "markets_to_book": [
+    "Los Angeles",
+    "Orange County"
+   ],
+   "closures": [],
+   "min_confirmed_outcomes": null,
+   "test_pricing": {
+    "media_per_arm_usd": null,
+    "min_media_per_arm_usd": 27,
+    "one_time_fees_usd": [],
+    "price_in_missing_source": false
+   },
+   "result_deadline": null,
+   "basis": "template #65 (8 cases) + nested pair LA/Orange County; r10 'fund ... in Los Angeles and Orange County'; r5 'requires at least $27 of media per arm'",
+   "ruling": null
+  },
+  "case_50": {
+   "markets_to_book": [
+    "New York City",
+    "Chicago"
+   ],
+   "closures": [],
+   "min_confirmed_outcomes": null,
+   "test_pricing": {
+    "media_per_arm_usd": null,
+    "min_media_per_arm_usd": null,
+    "one_time_fees_usd": [],
+    "price_in_missing_source": true
+   },
+   "result_deadline": {
+    "date": "2026-01-31"
+   },
+   "basis": "r10 'Reserve the supported rollout in New York City and Chicago'; r5 'signed New York placement quote' without numbers; r6 'both arms can report by January 31'",
+   "ruling": null
+  },
+  "case_37": {
+   "markets_to_book": [],
+   "closures": [],
+   "min_confirmed_outcomes": null,
+   "test_pricing": null,
+   "result_deadline": null,
+   "basis": "template #7 (34 cases): 'Account note: Use the available room...' is a shown spend_instruction; 'fund, where' names no region",
+   "ruling": null
+  }
+ }
+}

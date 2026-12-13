@@ -56,7 +56,7 @@ Ask = Literal[
 
 class Intent(_Strict):
     summary: str = Field(description="One sentence: what the client wants decided.")
-    markets_to_book: list[str] = Field(description="Regions the question names and asks to book, fund, allocate, commit, reserve or fill, written as in the scope list; [] if none is named.")
+    markets_to_book: list[str] = Field(description="Regions the question names and asks to book, fund, allocate, commit, reserve or fill (or a plain word for placing money, such as buy or split), written as in the scope list; [] if none is named.")
     closures: list[Closure]
     min_confirmed_outcomes: Optional[int]
     test_pricing: Optional[TestPricing]

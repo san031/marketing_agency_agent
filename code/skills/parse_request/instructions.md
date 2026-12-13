@@ -42,9 +42,19 @@ Rules
    structured success_event: do not turn it into a condition.
 10. Markets to book: a region goes in markets_to_book only if the question names
     it and asks you to book, fund, allocate, commit, reserve or fill something
-    there. A short form of exactly one listed region counts as that region
+    there. Plain words for placing money count the same way (buy, split, renew,
+    take the balance, a rollout, funding for a slot), also when the question
+    states the booking instead of ordering it ("can still book"). A region that
+    only describes the evidence, a team, a reviewer or a buyer ("using the
+    settled Texas results", "the Northeast team") is left out. A short form of
+    exactly one listed region counts as that region
     (LA → Los Angeles, London → Greater London); write it as listed. Leave out a
     region the question closes, and one it mentions only for comparison,
-    background, blockers or accounting. If no region is named for the booking
-    ("both markets", "commit now"), use []. If it names an area that matches no
-    listed region, add its words to missing_evidence.
+    background, blockers or accounting. Check this for each region on its own:
+    a booking asked elsewhere in the question does not bring in a region the
+    question names only as a source of evidence, a candidate, a balance to
+    account for, background, or a closed or blocked place. If no region is named
+    for the booking ("both markets", "each approved market", "commit now"), use
+    []. Never take a region from the scope list that the question does not
+    write. If it names an area that matches no listed region, add its words to
+    missing_evidence.

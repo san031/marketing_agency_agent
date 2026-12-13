@@ -34,7 +34,7 @@ output = 40.00
 # escalates once to `escalate_to`, then falls back to the template text.
 [stages.parse]
 model = "gpt-6-luna"
-effort = "low"
+effort = "medium"   # was "low"; step 8 trial 2026-12-13
 escalate_to = "gpt-6.3-astra"
 max_output_tokens = 4000
 

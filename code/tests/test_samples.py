@@ -1,6 +1,11 @@
 """Compare v1.0's numbers with the worked sample plans.
 
-Run:  python code/tests/test_samples.py [--verbose]
+Run:  python code/tests/test_samples.py [--verbose] [--llm]
+
+  --llm   v1.1: run the Parser on each sample from the saved answers in
+          code/tests/.intent_cache (written by test_intent.py --live). No model
+          call is ever made, $0. A case without a saved answer falls back to
+          v1.0 (no Intent) and is listed as NOT CACHED.
 
 For each of the 37 sample cases it checks:
   * allocations      the same (ad, scope, amount) lines
@@ -19,7 +24,7 @@ from pathlib import Path
 CODE_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(CODE_DIR))
 
-from core.pipeline import run_case  # noqa: E402
+from core.pipeline import LLMContext, run_case  # noqa: E402
 from data.store import DEFAULT_DATASET, DataStore  # noqa: E402
 
 TOL = 0.011
@@ -65,6 +70,17 @@ def compare_case(expected: dict, got) -> dict:
 
 def main() -> int:
     verbose = "--verbose" in sys.argv
+    llm = None
+    if "--llm" in sys.argv:
+        from core.config import load_config
+        from core.llm import UsageMeter
+        from core.llm.cache import CachedAnswers
+        config = load_config()
+        llm = LLMContext(client=CachedAnswers(CODE_DIR / "tests" / ".intent_cache"),
+                         meter=UsageMeter(config), config=config)
+        st = config.stage("parse")
+        print(f"--llm: saved Parser answers for {st.model} effort={st.effort} (no calls)")
+    not_cached, intent_issues = [], []
     store = DataStore()
     requests = {r.case_id: r for r in store.load_requests(DEFAULT_DATASET / "sample_marketing_requests.csv")}
     with open(DEFAULT_DATASET / "sample_output.csv", encoding="utf-8", newline="") as f:
@@ -73,7 +89,17 @@ def main() -> int:
     totals = {"allocations": 0, "unallocated": 0, "metrics": 0}
     full = 0
     for cid, exp in expected.items():
-        row, _ = run_case(requests[cid], store)
+        row, trace = run_case(requests[cid], store, llm)
+        if llm:
+            if any(i["code"] == "llm_fallback" for i in trace.issues):
+                not_cached.append(cid)
+            intent_issues += [f"{cid}: {i['code']}: {i['detail']}" for i in trace.issues
+                              if i["code"] in ("closed_in_question", "below_min_outcomes")]
+            applied = [d["detail"] for d in trace.decisions
+                       if d["code"] in ("scope_closed", "ad_closed")
+                       or (d["code"] == "pair_not_fundable" and "below_min_outcomes" in d["detail"])]
+            if applied and verbose:
+                print(f"      intent applied: {applied}")
         diffs = compare_case(exp, row)
         ok = {k: not v for k, v in diffs.items()}
         for k in totals:
@@ -89,6 +115,10 @@ def main() -> int:
     n = len(expected)
     print(f"\n{full}/{n} cases match fully | allocations {totals['allocations']}/{n} | "
           f"unallocated {totals['unallocated']}/{n} | metrics {totals['metrics']}/{n}")
+    if llm:
+        print(f"NOT CACHED (ran without an Intent): {len(not_cached)} {not_cached}")
+        for i in intent_issues:
+            print("  validator:", i)
     return 0
 
 

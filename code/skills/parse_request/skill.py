@@ -12,6 +12,7 @@ Checks (each drop is a trace issue with its code):
   parse_bad_date         result date is not YYYY-MM-DD -> date set to null
   parse_closure_incomplete  a closed region's scope_ids miss some of its scopes (rule 4) -> flagged, kept as given
   parse_closed_market    a region is in both markets_to_book and closures -> kept in closures only (rule 10)
+  parse_unnamed_market   a market the question does not write (name, short form or initials) -> dropped (rules 1, 10)
   parse_repaired         (a decision, not an issue) a fix with exactly one answer:
                          case/spacing of a listed ID or region, or a test price or
                          result date whose quote is off but whose numbers/date are
@@ -88,6 +89,25 @@ _MONTHS = ["january", "february", "march", "april", "may", "june", "july",
 def _key(text: str) -> str:
     """Spelling key: case and spacing ignored. 'AD_46 ' and 'ad_46' share a key."""
     return re.sub(r"\s+", "", text).lower()
+
+
+_GENERIC = {"designated", "area", "greater", "city", "county", "new", "the", "of", "us"}
+
+
+def _named(region: str, question: str) -> bool:
+    """Is the region written in the question: its full name, a run of its words that is not
+    only generic words (3+ letters: 'York', 'Eastern', 'area B'), or its initials in capitals ('LA', 'US')?"""
+    q, words = _norm(question), _norm(region).split()
+    for i in range(len(words)):
+        for j in range(i + 1, len(words) + 1):
+            part = words[i:j]
+            text = " ".join(part)
+            if all(w in _GENERIC for w in part) or len(text) < 3:
+                continue
+            if re.search(rf"(?<!\w){re.escape(text)}(?!\w)", q):
+                return True
+    initials = "".join(w[0] for w in region.split() if w[0].isalpha()).upper()
+    return len(initials) >= 2 and re.search(rf"\b{initials}\b", question) is not None
 
 
 def _sentences(question: str) -> list[str]:
@@ -185,6 +205,8 @@ def check(intent: Intent, pack: EvidencePack, trace: CaseTrace) -> Intent:
             trace.issue("parse_unknown_id", f"markets_to_book: {m!r} not in scope list")
         elif fixed in closed:
             trace.issue("parse_closed_market", f"markets_to_book: {fixed!r} is closed; kept in closures only")
+        elif not _named(fixed, q):   # rule 1: never a region the question does not write
+            trace.issue("parse_unnamed_market", f"markets_to_book: {fixed!r} is not written in the question; dropped")
         elif fixed not in markets:
             markets.append(fixed)
 

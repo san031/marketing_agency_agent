@@ -23,6 +23,7 @@
 | closures, conditions: IDs and regions | listed for this case; case and spacing repaired only if exactly one match | repaired (`parse_repaired`) or dropped (`parse_unknown_id`) |
 | closures: scope_ids | when the region is valid, lists every scope in that region, eligible or not (rule 4) | flagged (`parse_closure_incomplete`), kept as given: widening a closure on a wrong region would move money |
 | markets_to_book | listed region; not also closed (rule 10) | repaired, dropped, or kept in closures only (`parse_closed_market`) |
+| markets_to_book | written in the question: name, short form or initials (rules 1, 10) | dropped (`parse_unnamed_market`) |
 | min_confirmed_outcomes | number written in the question | set to null (`parse_unstated_number`) |
 | test_pricing | quote in the question; else re-quoted if every number is written in the question; each number in its quote | re-quoted (`parse_repaired`), number set to null, or dropped |
 | result_deadline | real YYYY-MM-DD date; quote in the question, else re-quoted if the month and day are written | date set to null (`parse_bad_date`), re-quoted, or dropped |

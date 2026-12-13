@@ -104,22 +104,28 @@ If time runs short, drop the Creative Inspector first. Each block still ends wit
    - rule 5: "required/minimum/at least" → `min_media_per_arm_usd`; "costs/reserve at" → `media_per_arm_usd`.
    - **Check:** new `code/tests/test_parse_check.py` (offline, $0): strict schema, rule texts present, on c04/c19/c23 a partial or empty closure is flagged and kept, a complete one is clean, a closed region stays out of markets, an unquoted closure is dropped; c35 narrower closure unchanged. Fails (5 problems) if the auto-widening is put back. All five tests pass.
    - **Known gap:** Python does not enforce rule 10's "short form of exactly one listed region" (it only accepts listed names); overlaps such as New York / New York City and Boston / Massachusetts are where it could matter.
-   - **To close step 6 (user):** (1) review `git diff code/skills/parse_request/` before step 8 (S6-C1); (2) decide whether the Intent gets `shared_caps` (and bookings / unit values) as a second opinion to the Python readers, lower cap winning on disagreement (S6-C6). Agent recommends no: the wordings are fixed, the readers cover all 500, and `shared_cap_unparsed` / `terms_unparsed` flag misses.
-   - **Compromises:** COMPROMISES.md, section "Session 2026-12-13 (third session) — Step 6", S6-C1 to S6-C7 (2 resolved, 1 accepted, 4 open).
-7. ▶ **Answer key.** `code/tests/gold_intents.json`:
-   - **Started 2026-12-13 (fourth session).** `.gitignore` exception `!code/tests/gold_intents.json` added (user OK). S6-C1 (diff review) and S6-C6 (`shared_caps` field) to settle before step 8. Plan: draft gold_intents.json (45+ cases) → user reviews the 37 sample entries → `test_intent.py` (offline, $0).
-   - **Case facts found this session:** no case lists two regions where one name contains the other, so New York / New York City never meet in one case; the overlap cases are short forms: "New York" with only "New York City" listed (c164, c305, c50, c88), "LA" with Los Angeles + Orange County listed (c513; nested pair also in c23, c122, c232). Duplicate questions: c121 = c414, c91 = c113, c122 = c446.
+   - **To close step 6 (user):** (1) review `git diff code/skills/parse_request/` before step 8 (S6-C1); (2) ~~Intent `shared_caps` / bookings / unit values as a second opinion~~ **decided no (user, 2026-12-13, S6-C6):** the Python readers stay the only readers of these wordings; `shared_cap_unparsed` / `terms_unparsed` flag misses.
+   - **Compromises:** COMPROMISES.md, section "Session 2026-12-13 (third session) — Step 6", S6-C1 to S6-C7 (4 resolved, 3 open: S6-C1, S6-C4, S6-C5).
+7. ✅ **Answer key.** `code/tests/gold_intents.json`:
+   - **Done 2026-12-13 (fourth session).** 50 cases: 37 samples, 8 graded, 5 template cases (c70, c109, c122, c50, c37). Rulings written into rule 10 (user): class A ("describes the evidence, a team…") → `[]`; class B (plain words for placing money: buy, split, renew…) → regions included. `test_intent.py` checks the key offline ($0: data, quotes, numbers, dates, `check()` round trip); `--cached` / `--live` / `--fresh` compare the Parser's answers. **Still open:** the user's review of the 37 sample entries.
+   - **Started 2026-12-13 (fourth session).** `.gitignore` exception `!code/tests/gold_intents.json` added (user OK). S6-C1 (diff review) to settle before step 8. S6-C6 decided no (user), so the key has no shared_caps / bookings / unit-values fields. Plan: draft gold_intents.json (45+ cases) → user reviews the 37 sample entries → `test_intent.py` (offline, $0).
+   - **Case facts found this session:** no case lists two regions where one name contains the other, so New York / New York City never meet in one case; the overlap cases are short forms used in a booking request: "New York and Chicago allocation" with only "New York City" listed (c02), "LA wants to fill" with Los Angeles + Orange County listed (c513; nested pair also in c23, c122, c232). c164, c305, c50 and c88 mention New York but not as a short form in a booking request. Duplicate questions: c121 = c414, c91 = c113, c122 = c446.
    - The 37 samples plus the 8 graded (c121, c91, c88, c433, c55, c513, c209, c43), plus one or two cases per template from step 5. These replace the random holdout.
    - Every expected value follows from a written rule, with no per-case rulings.
    - Then `code/tests/test_intent.py`: it fails on `CHECKED_FIELDS` and shows `SHOWN_FIELDS`.
    - **From step 6:** include cases for each new rule: c13 and c19 → `markets_to_book: []`; per-arm minimums (c121, c91, c637) vs a per-arm cost (c636); at least one overlapping-region case (New York / New York City, or a nested region) for rule 10's short-form clause (S6-C4, S6-C5).
    - ~~Before writing: add the `.gitignore` exception~~ done 2026-12-13 (`git check-ignore` confirms the key is tracked, other `*.json` stay ignored).
-8. ☐ **First paid run of the Parser** (luna; about $0.10 for 45–60 cases).
+8. ✅ **First paid run of the Parser** (luna; about $0.10 for 45–60 cases).
+   - **Done 2026-12-13 (fourth session), $0.078 over 4 runs of 50 cases.** Low effort: 37/50, then 40/50 after the rule 10 fixes and `parse_unnamed_market` in `check()`. Medium effort (now in `config.toml`): 41/50 and 40/50. 0 fallbacks, 0 repairs; about 3 of 50 answers differ between identical runs.
+   - **Misses explained:** the same 7 `markets_to_book` disagreements in every run (c01, c19, c20, c23, c25, c33, c35); `markets_to_book` is trace-only (step 9), so they move no money. c637: the model's $25 minimum is right, but its quote lacks the number and `check()` nulls it (`parse_unstated_number`); open, a fix to `check()` to propose.
+   - Retry-with-feedback: agent's recommendation, not yet a user decision: not worth adding (0 repairs; the misses repeat, they are not random).
    - `test_intent.py --live` saves the Intents to a cache, so reruns are free.
    - Fix the prompt, then repeat.
    - **Check:** the checked fields are correct, or each miss is explained.
    - Count the drops and repairs to decide whether retry-with-feedback is worth adding.
-9. ☐ **Apply the Intent** in metrics and allocation, wired into `pipeline.py`.
+9. ✅ **Apply the Intent** in metrics and allocation, wired into `pipeline.py`.
+   - **Done 2026-12-13 (fourth session).** Decisions (user, "go with the recommendations"): a region closure closes every scope of the region, even ones not listed (S6-C3 resolved); "Require at least N confirmed outcomes before funding an unproven option" is checked per (ad, scope) pair (reason `below_min_outcomes`); `markets_to_book` is recorded in the trace only and never limits funding. A closed ad gets $0 in the closure's scopes, or everywhere if none is named; a closed booking is not bookable. Validator: `closed_in_question`, `below_min_outcomes`. Rationale and evidence_refs mention both, only when the question sets them.
+   - **Check met:** `test_samples.py --llm` 37/37 (saved answers, $0); c04, c19, c23 closures match the $0 caps already in the data; 13 graded cases with saved answers: no money change; made-up Intents on case_02 and case_54 exercise every path.
    - A closed market becomes a $0 scope cap.
    - A closed dealer or ad becomes a $0 ad limit.
    - A minimum number of outcomes blocks funding.
@@ -133,7 +139,9 @@ If time runs short, drop the Creative Inspector first. Each block still ends wit
     - funnel share, CTA clicks per 100 playbacks
     - test cost and timing (RULES.md #16–17)
 11. ☐ **Model Composer** (`skills/compose_plan/skill.py`): creative recommendations, proposed tests, analyzed findings, extra refs and rationale, merged with the template's numbers (RULES.md #14–20). Ref IDs not in the evidence are dropped; on failure it falls back to the template.
-12. ☐ **Runner:** ThreadPoolExecutor; `--no-llm`, `--cases` and `--limit` flags; per-model usage in the run manifest; `test_samples.py --llm`. **Check:** `--no-llm` output is byte-identical to the current `output.csv`.
+12. ✅ **Runner:** ThreadPoolExecutor; `--no-llm`, `--cases` and `--limit` flags; per-model usage in the run manifest; `test_samples.py --llm`. **Check:** `--no-llm` output is byte-identical to the current `output.csv`.
+    - **Done 2026-12-13 (fourth session).** `main.py` v1.1, plus `--workers` (default `[run] concurrency`). `run_manifest.json` carries the version, workers, stage settings and tokens and cost per model. `test_samples.py --llm` replays saved answers through `core/llm/cache.py` and never calls; `main.py` never uses the cache.
+    - **Check met:** `--no-llm` output byte-identical to `output.csv` with 1 and 8 workers. Paid smoke run (user OK) on case_43, case_54, case_88: 3 calls, 0 failed, 6,540 input tokens (6,188 from the prompt cache), 2,274 output, $0.0012; money identical to v1.0, one new evidence line on case_43 (its minimum of 9).
 13. ☐ **Full run** (estimated $1–2, under the `max_run_usd` $5 cap).
     - **Done when:** 37/37 pass, `test_output_csv.py` passes, validator 0 issues, and the 500-row diff changes only cases the Intent explains.
 **v1.2 (first submission), after v1.1:**

@@ -30,12 +30,23 @@ Allocation (greedy):
 Bookings (PLAN.md §3 step 5): when an ad limit in force signs a whole block or
 a full-budget reservation (skills/evidence/booking_terms.py), the case funds at
 most one booking at exactly its price instead of the greedy fill.
+
+The question's Intent (v1.1, PLAN.md §3 step 9; None means v1.0 behaviour):
+  * min_confirmed_outcomes: "Require at least N confirmed outcomes before
+    funding an unproven option" -> a pair with fewer than N confirmed outcomes
+    is not fundable (reason below_min_outcomes). Checked per pair.
+  * closures: a closed region's scopes get a $0 cap (every scope of the region,
+    even ones the closure did not list: user decision 2026-12-13, S6-C3); a
+    closed ad gets $0 in the closure's scopes, or in every scope if it names
+    none.
+  * markets_to_book is not applied (user decision 2026-12-13): it is in the
+    trace only and never limits funding.
 """
 from __future__ import annotations
 
 import math
 from collections import defaultdict
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 from core.contracts import (
     AdLimit,
@@ -49,6 +60,9 @@ from core.contracts import (
     SecondaryMetric,
 )
 from core.trace import CaseTrace
+
+if TYPE_CHECKING:
+    from skills.parse_request.schema import Intent
 
 EPS = 1e-9
 
@@ -170,7 +184,8 @@ def _primary(pack: EvidencePack, spend: float, outcomes, o_status, o_sources, se
                   formula=f"{outcomes} * {per:g} - {spend:g}"), score
 
 
-def compute_metrics(pack: EvidencePack, trace: CaseTrace) -> MetricsResult:
+def compute_metrics(pack: EvidencePack, trace: CaseTrace, intent: "Intent | None" = None) -> MetricsResult:
+    min_outcomes = intent.min_confirmed_outcomes if intent else None
     with trace.stage("metrics") as st:
         eligible = {s.scope_id for s in pack.scopes if s.eligible == 1}
         campaign_ads = {a.ad_id for a in pack.ads}
@@ -193,6 +208,8 @@ def compute_metrics(pack: EvidencePack, trace: CaseTrace) -> MetricsResult:
                 reasons.append(f"secondary_{secondary.status}")
             elif secondary.meets_limit is False:
                 reasons.append("secondary_fails_limit")
+            if min_outcomes is not None and outcomes is not None and outcomes < min_outcomes:
+                reasons.append("below_min_outcomes")
             fundable = not reasons and score is not None
             pairs.append(PairMetrics(ad_id=ad_id, scope_id=scope_id, delivery_ids=dids, spend_usd=spend,
                                      outcomes=outcomes, primary=primary, secondary=secondary,
@@ -206,7 +223,9 @@ def compute_metrics(pack: EvidencePack, trace: CaseTrace) -> MetricsResult:
                 trace.decide("pair_not_fundable", f"{ad_id}@{scope_id}: {', '.join(reasons)}",
                              ad_id=ad_id, scope_id=scope_id)
         st["summary"] = {"pairs": len(pairs), "fundable": sum(p.fundable for p in pairs)}
-    return MetricsResult(pairs=pairs)
+        if min_outcomes is not None:
+            st["summary"]["min_confirmed_outcomes"] = min_outcomes
+    return MetricsResult(pairs=pairs, min_confirmed_outcomes=min_outcomes)
 
 
 # --------------------------------------------------------------------------
@@ -244,8 +263,37 @@ def booking_projection(b: Booking, p: PairMetrics, incentive: float) -> tuple[Op
     return projected, r2(projected * (b.contribution_usd - incentive) - b.price_usd)
 
 
+def closed_places(pack: EvidencePack, intent: "Intent | None") -> tuple[dict, dict]:
+    """Scopes and (ad, scope) pairs the question closes, each mapped to the closure's quote.
+
+    A region closure closes every scope of that region in the case, not only the
+    scope_ids it lists (user decision 2026-12-13, S6-C3). An ad closure closes the
+    ad in the closure's scopes, or in every scope if the closure names none.
+    """
+    scopes: dict[str, str] = {}
+    pairs: dict[tuple[str, str], str] = {}
+    if intent is None:
+        return scopes, pairs
+    all_ids = [s.scope_id for s in pack.scopes]
+    for c in intent.closures:
+        where = set(c.scope_ids) | {s.scope_id for s in pack.scopes if c.region and s.region == c.region}
+        if c.ad_ids:
+            for ad in c.ad_ids:
+                for sid in sorted(where) or all_ids:
+                    pairs.setdefault((ad, sid), c.quote)
+        else:
+            for sid in where:
+                scopes.setdefault(sid, c.quote)
+    return scopes, pairs
+
+
+def _is_closed(ad_id: str, scope_id: str, closed: tuple[dict, dict]) -> bool:
+    return scope_id in closed[0] or (ad_id, scope_id) in closed[1]
+
+
 def _allocate_booking(pack: EvidencePack, metrics: MetricsResult, trace: CaseTrace,
-                      budget: float, scope_room: dict, shared_room: dict) -> AllocationResult:
+                      budget: float, scope_room: dict, shared_room: dict,
+                      closed: tuple[dict, dict] = ({}, {})) -> AllocationResult:
     """At most one whole booking at its signed price (blocks: most projected
     outcomes; reservations: highest positive projected net value)."""
     incentive = pack.request.incentive_cost_usd or 0.0
@@ -263,6 +311,8 @@ def _allocate_booking(pack: EvidencePack, metrics: MetricsResult, trace: CaseTra
         why = None
         if not p.fundable:
             why = ", ".join(p.reasons) or "not fundable"
+        elif _is_closed(b.ad_id, b.scope_id, closed):
+            why = "closed in the question"
         elif projected is None:
             why = "no outcome history to project from"
         elif b.price_usd > room + EPS:
@@ -291,60 +341,83 @@ def _allocate_booking(pack: EvidencePack, metrics: MetricsResult, trace: CaseTra
     return AllocationResult(lines=lines, unallocated_usd=left, notes=result_notes, booking_notes=notes)
 
 
-def allocate(pack: EvidencePack, metrics: MetricsResult, trace: CaseTrace) -> AllocationResult:
+def allocate(pack: EvidencePack, metrics: MetricsResult, trace: CaseTrace,
+             intent: "Intent | None" = None) -> AllocationResult:
     with trace.stage("allocation") as st:
-        budget = max(pack.request.budget_usd, 0.0)
-        left = budget
-        # Room for a pair = min(scope cap if present, ad limit in force if present,
-        # room left in a question-stated shared cap covering the ad, budget left).
-        # An empty scope cap means no scope-level cap, never $0 (RULES.md #28).
-        scope_room = {s.scope_id: (s.max_spend_usd if s.max_spend_usd is not None else float("inf"))
-                      for s in pack.scopes if s.eligible == 1}
-        for sid in sorted(k for k, v in scope_room.items() if v == float("inf")):
-            trace.decide("scope_cap_missing", f"{sid} has no scope cap: no scope-level limit (rule 28)",
-                         scope_id=sid)
-        shared_room = {i: c.cap_usd for i, c in enumerate(pack.shared_caps)}
-        if pack.bookings:
-            res = _allocate_booking(pack, metrics, trace, budget, scope_room, shared_room)
-            st["summary"] = {"mode": "one_booking", "lines": len(res.lines),
-                             "allocated": r2(budget - res.unallocated_usd), "unallocated": res.unallocated_usd}
-            return res
+        return _allocate(pack, metrics, trace, intent, st)
 
-        ranked =sorted((p for p in metrics.pairs if p.fundable),
-                        key=lambda p: (-p.rank_score, -(p.outcomes or 0), p.scope_id, p.ad_id))
-        lines: list[AllocationLine] = []
-        notes: list[str] = []
-        for p in ranked:
-            lim = _limit_in_force(pack, p.ad_id, p.scope_id)
-            lim_room = _limit_dollars(lim, p) if lim else None
-            room = {"scope_cap": scope_room.get(p.scope_id, 0.0), "budget": left}
-            if lim_room is not None:
-                room["ad_limit"] = lim_room
-            groups = [i for i, c in enumerate(pack.shared_caps) if p.ad_id in c.ad_ids]
-            if groups:
-                room["shared_cap"] = min(shared_room[i] for i in groups)
-            binding = min(room, key=room.get)
-            amount = r2(max(min(room.values()), 0.0))
-            sources = [p.scope_id] + ([lim.limit_id] if lim else [])
-            if amount <= 0:
-                trace.decide("pair_skipped", f"{p.ad_id}@{p.scope_id}: no room ({binding} exhausted)",
-                             ad_id=p.ad_id, scope_id=p.scope_id)
-                continue
-            lines.append(AllocationLine(ad_id=p.ad_id, scope_id=p.scope_id, amount_usd=amount,
-                                        binding=binding, source_ids=sources))
-            scope_room[p.scope_id] -= amount
-            for i in groups:
-                shared_room[i] -= amount
-            left = r2(left - amount)
-            trace.decide("allocated", f"${amount:g} to {p.ad_id}@{p.scope_id}, stopped by {binding}",
-                         ad_id=p.ad_id, scope_id=p.scope_id, amount_usd=amount)
-            if left <= 0:
-                break
-        if left > 0:
-            notes.append(f"${left:g} unallocated: no remaining fundable placement had room")
-            trace.decide("unallocated", notes[-1], amount_usd=left)
-        st["summary"] = {"lines": len(lines), "allocated": r2(budget - left), "unallocated": left}
-    return AllocationResult(lines=lines, unallocated_usd=left, notes=notes)
+
+def _allocate(pack: EvidencePack, metrics: MetricsResult, trace: CaseTrace,
+              intent: "Intent | None", st: dict) -> AllocationResult:
+    closed = closed_places(pack, intent)
+    closed_notes = ([f"{sid} ({q})" for sid, q in sorted(closed[0].items())]
+                    + [f"{ad}@{sid} ({q})" for (ad, sid), q in sorted(closed[1].items())])
+    for sid, quote in sorted(closed[0].items()):
+        trace.decide("scope_closed", f"{sid}: closed in the question ({quote!r}); $0 cap", scope_id=sid)
+    for (ad, sid), quote in sorted(closed[1].items()):
+        trace.decide("ad_closed", f"{ad}@{sid}: closed in the question ({quote!r}); $0 limit",
+                     ad_id=ad, scope_id=sid)
+
+    budget = max(pack.request.budget_usd, 0.0)
+    left = budget
+    # Room for a pair = min(scope cap if present, ad limit in force if present,
+    # room left in a question-stated shared cap covering the ad, budget left).
+    # An empty scope cap means no scope-level cap, never $0 (RULES.md #28).
+    scope_room = {s.scope_id: (s.max_spend_usd if s.max_spend_usd is not None else float("inf"))
+                  for s in pack.scopes if s.eligible == 1}
+    for sid in sorted(k for k, v in scope_room.items() if v == float("inf")):
+        trace.decide("scope_cap_missing", f"{sid} has no scope cap: no scope-level limit (rule 28)",
+                     scope_id=sid)
+    for sid in closed[0]:
+        if sid in scope_room:
+            scope_room[sid] = 0.0   # a closed market is a $0 scope cap
+    shared_room = {i: c.cap_usd for i, c in enumerate(pack.shared_caps)}
+    if pack.bookings:
+        res = _allocate_booking(pack, metrics, trace, budget, scope_room, shared_room, closed)
+        res.closed_notes = closed_notes
+        st["summary"] = {"mode": "one_booking", "lines": len(res.lines),
+                         "allocated": r2(budget - res.unallocated_usd), "unallocated": res.unallocated_usd}
+        return res
+
+    ranked =sorted((p for p in metrics.pairs if p.fundable),
+                    key=lambda p: (-p.rank_score, -(p.outcomes or 0), p.scope_id, p.ad_id))
+    lines: list[AllocationLine] = []
+    notes: list[str] = []
+    for p in ranked:
+        if _is_closed(p.ad_id, p.scope_id, closed):
+            trace.decide("pair_skipped", f"{p.ad_id}@{p.scope_id}: closed in the question ($0)",
+                         ad_id=p.ad_id, scope_id=p.scope_id)
+            continue
+        lim = _limit_in_force(pack, p.ad_id, p.scope_id)
+        lim_room = _limit_dollars(lim, p) if lim else None
+        room = {"scope_cap": scope_room.get(p.scope_id, 0.0), "budget": left}
+        if lim_room is not None:
+            room["ad_limit"] = lim_room
+        groups = [i for i, c in enumerate(pack.shared_caps) if p.ad_id in c.ad_ids]
+        if groups:
+            room["shared_cap"] = min(shared_room[i] for i in groups)
+        binding = min(room, key=room.get)
+        amount = r2(max(min(room.values()), 0.0))
+        sources = [p.scope_id] + ([lim.limit_id] if lim else [])
+        if amount <= 0:
+            trace.decide("pair_skipped", f"{p.ad_id}@{p.scope_id}: no room ({binding} exhausted)",
+                         ad_id=p.ad_id, scope_id=p.scope_id)
+            continue
+        lines.append(AllocationLine(ad_id=p.ad_id, scope_id=p.scope_id, amount_usd=amount,
+                                    binding=binding, source_ids=sources))
+        scope_room[p.scope_id] -= amount
+        for i in groups:
+            shared_room[i] -= amount
+        left = r2(left - amount)
+        trace.decide("allocated", f"${amount:g} to {p.ad_id}@{p.scope_id}, stopped by {binding}",
+                     ad_id=p.ad_id, scope_id=p.scope_id, amount_usd=amount)
+        if left <= 0:
+            break
+    if left > 0:
+        notes.append(f"${left:g} unallocated: no remaining fundable placement had room")
+        trace.decide("unallocated", notes[-1], amount_usd=left)
+    st["summary"] = {"lines": len(lines), "allocated": r2(budget - left), "unallocated": left}
+    return AllocationResult(lines=lines, unallocated_usd=left, notes=notes, closed_notes=closed_notes)
 
 
 # --------------------------------------------------------------------------
