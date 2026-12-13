@@ -8,11 +8,13 @@ from __future__ import annotations
 from core.contracts import EvidencePack, Request
 from core.trace import CaseTrace
 from data.store import DataStore
+from skills.evidence import question_caps
 
 
 def run(req: Request, store: DataStore, trace: CaseTrace) -> EvidencePack:
     with trace.stage("evidence") as st:
         pack = store.evidence_for(req)
+        pack.shared_caps = question_caps.read(req, trace)
         eligible = [s.scope_id for s in pack.scopes if s.eligible == 1]
         ineligible = [s.scope_id for s in pack.scopes if s.eligible != 1]
         st["summary"] = {
@@ -24,6 +26,7 @@ def run(req: Request, store: DataStore, trace: CaseTrace) -> EvidencePack:
             "outcome_reports": len(pack.outcomes),
             "secondary_reports": len(pack.secondaries),
             "ad_limits": [lim.limit_id for lim in pack.limits],
+            "shared_caps": [c.ad_ids for c in pack.shared_caps],
             "ab_comparisons": sorted({a.comparison_id for a in pack.ab_arms}),
             "video_segments": len(pack.video_segments),
             "peer_ads": [a.ad_id for a in pack.peer_ads],

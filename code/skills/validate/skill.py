@@ -47,8 +47,11 @@ def validate(row: CaseResult, pack: EvidencePack, metrics: MetricsResult, trace:
             lim_room = _limit_dollars(lim, p) if (lim and p) else None
             if lim_room is not None and amt > lim_room + TOL:
                 issues.append(ValidationIssue(code="ad_limit_exceeded", detail=f"{ad}@{sid}: {amt} > {lim_room:.2f}"))
-            if sid in scopes and scopes[sid].max_spend_usd is None and lim is None:
-                issues.append(ValidationIssue(code="spend_without_signed_limit", detail=f"{ad}@{sid}"))
+        for c in pack.shared_caps:
+            spent = sum(float(a["allocation_usd"]) for a in row.allocations if a["ad_variant_id"] in c.ad_ids)
+            if spent > c.cap_usd + TOL:
+                issues.append(ValidationIssue(code="shared_cap_exceeded",
+                                              detail=f"{'+'.join(c.ad_ids)}: {spent} > {c.cap_usd}"))
         for sid, amt in per_scope.items():
             cap = scopes[sid].max_spend_usd if sid in scopes else None
             if cap is not None and amt > cap + TOL:

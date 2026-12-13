@@ -109,6 +109,15 @@ class AdLimit(BaseModel):
     reason: str
 
 
+class SharedCap(BaseModel):
+    """A spending cap shared by several ads, stated in the request's question (RULES.md #31a)."""
+
+    ad_ids: list[str]
+    cap_usd: float
+    effective_on: date
+    quote: str  # the question's sentences it was read from
+
+
 class AbArm(BaseModel):
     comparison_id: str
     arm_id: str
@@ -154,6 +163,7 @@ class EvidencePack(BaseModel):
     outcomes: list[OutcomeReport] = Field(default_factory=list)
     secondaries: list[SecondaryReport] = Field(default_factory=list)
     limits: list[AdLimit] = Field(default_factory=list)
+    shared_caps: list[SharedCap] = Field(default_factory=list)  # from the question, in force at as_of
     ab_arms: list[AbArm] = Field(default_factory=list)
     video_segments: list[VideoSegment] = Field(default_factory=list)
     peer_ads: list[Ad] = Field(default_factory=list)

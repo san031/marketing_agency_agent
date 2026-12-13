@@ -19,7 +19,9 @@ Metrics, for each campaign ad in each eligible scope (deliveries pooled):
 
 Allocation (greedy):
   * Rank fundable pairs by rank_score, best first.
-  * Give each pair min(scope room left, ad-limit room left, budget left).
+  * Give each pair min(scope cap room if present, ad-limit room if present,
+    room left in a question-stated shared cap covering the ad, budget left)
+    (RULES.md #28, #31a). An empty scope cap means no scope-level cap, never $0.
     The ad limit in force is the latest one reported and effective by as_of;
     a remaining_capacity limit is converted to dollars at the pair's cost per
     outcome.
@@ -211,15 +213,15 @@ def allocate(pack: EvidencePack, metrics: MetricsResult, trace: CaseTrace) -> Al
     with trace.stage("allocation") as st:
         budget = max(pack.request.budget_usd, 0.0)
         left = budget
-        # A scope with no cap has no scope-level limit, but then only an ad
-        # limit can authorise spend there (decision confirmed with the user:
-        # missing cap -> ad limit applies, no ad limit -> $0).
-        uncapped = {s.scope_id for s in pack.scopes if s.eligible == 1 and s.max_spend_usd is None}
+        # Room for a pair = min(scope cap if present, ad limit in force if present,
+        # room left in a question-stated shared cap covering the ad, budget left).
+        # An empty scope cap means no scope-level cap, never $0 (RULES.md #28).
         scope_room = {s.scope_id: (s.max_spend_usd if s.max_spend_usd is not None else float("inf"))
                       for s in pack.scopes if s.eligible == 1}
-        for sid in sorted(uncapped):
-            trace.decide("scope_cap_missing", f"{sid} has no scope cap; only an ad limit can authorise spend there",
+        for sid in sorted(k for k, v in scope_room.items() if v == float("inf")):
+            trace.decide("scope_cap_missing", f"{sid} has no scope cap: no scope-level limit (rule 28)",
                          scope_id=sid)
+        shared_room = {i: c.cap_usd for i, c in enumerate(pack.shared_caps)}
 
         ranked = sorted((p for p in metrics.pairs if p.fundable),
                         key=lambda p: (-p.rank_score, -(p.outcomes or 0), p.scope_id, p.ad_id))
@@ -231,8 +233,9 @@ def allocate(pack: EvidencePack, metrics: MetricsResult, trace: CaseTrace) -> Al
             room = {"scope_cap": scope_room.get(p.scope_id, 0.0), "budget": left}
             if lim_room is not None:
                 room["ad_limit"] = lim_room
-            elif p.scope_id in uncapped:
-                room["no_signed_limit"] = 0.0
+            groups = [i for i, c in enumerate(pack.shared_caps) if p.ad_id in c.ad_ids]
+            if groups:
+                room["shared_cap"] = min(shared_room[i] for i in groups)
             binding = min(room, key=room.get)
             amount = r2(max(min(room.values()), 0.0))
             sources = [p.scope_id] + ([lim.limit_id] if lim else [])
@@ -243,6 +246,8 @@ def allocate(pack: EvidencePack, metrics: MetricsResult, trace: CaseTrace) -> Al
             lines.append(AllocationLine(ad_id=p.ad_id, scope_id=p.scope_id, amount_usd=amount,
                                         binding=binding, source_ids=sources))
             scope_room[p.scope_id] -= amount
+            for i in groups:
+                shared_room[i] -= amount
             left = r2(left - amount)
             trace.decide("allocated", f"${amount:g} to {p.ad_id}@{p.scope_id}, stopped by {binding}",
                          ad_id=p.ad_id, scope_id=p.scope_id, amount_usd=amount)

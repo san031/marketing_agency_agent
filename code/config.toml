@@ -1,6 +1,9 @@
 # Run configuration. Model names live only here.
 # Prices are USD per 1M tokens, from https://developers.openai.com/api/docs/pricing
 # (checked 2026-12-13). Update them here if OpenAI changes its prices.
+# Cache writes are billed at the write price instead of the input price
+# (prompt-caching guide). 30m is the default retention; 12h applies only when a
+# request sets prompt_cache_options.ttl = "12h", which this project does not.
 
 [run]
 concurrency = 8          # cases processed in parallel
@@ -9,16 +12,22 @@ max_run_usd = 5.0        # hard stop: no new model call once a run has spent thi
 [models."gpt-6-luna"]
 input = 0.10
 cached_input = 0.01
+cache_write_30m = 0.125
+cache_write_12h = 0.25
 output = 0.50
 
 [models."gpt-6.1-terra"]
 input = 1.00
 cached_input = 0.05
+cache_write_30m = 1.25
+cache_write_12h = 2.50
 output = 5.00
 
 [models."gpt-6.3-astra"]
 input = 8.00
 cached_input = 0.40
+cache_write_30m = 10.00
+cache_write_12h = 20.00
 output = 40.00
 
 # One table per model stage. A stage retries once on the same model, then

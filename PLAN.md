@@ -14,9 +14,9 @@ The full challenge rules are in `problem_statement.md`, `README.md`, `SUBMISSION
 | Roadmap | v1.0 deterministic core → v1.1 Parser + Composer → v1.2 Creative Inspector + evaluator + README (**first submission**) → v1.3 judge + calibration → v1.4 Test Designer → v1.5 Analyst → v1.6 Critic → v1.7 router, cache, batch (= v2). Each step after v1.2 is optional and keeps the project submittable. |
 | Provider | OpenAI, **$100 of credits**, Responses API (`client.responses.parse(..., text_format=PydanticModel)`, result in `resp.output_parsed`). |
 | Models | `gpt-6-luna`: Parser, Composer, Critic. `gpt-6.1-terra`: Test Designer, Analyst, evaluator judge (must differ from the planner model). `gpt-6.3-astra`: Creative Inspector (once, cached) and escalations. About $40 for the whole project. |
-| Prices ($/1M in / cached / out) | luna 0.10/0.01/0.50 · terra 1.00/0.05/5.00 · sol 2.00/0.10/10.00 · astra 8.00/0.40/40.00. Batch is half price. Source: developers.openai.com/api/docs/pricing (2026-12-13). |
+| Prices ($/1M in / cached / 30m write / 12h write / out) | luna 0.10/0.01/0.125/0.25/0.50 · terra 1.00/0.05/1.25/2.50/5.00 · sol 2.00/0.10/2.50/5.00/10.00 · astra 8.00/0.40/10.00/20.00/40.00. Cache writes replace the input price (not added on top); 30m is the default retention and the only one used. Batch is half price. Source: developers.openai.com/api/docs/pricing and the prompt-caching guide (2026-12-13). `input_tokens` includes cached and written tokens, which don't overlap (guide's usage example: ordinary = `12000 - 4000 - 7000`; verified word for word 2026-12-13). `usage_mismatch` stays as a sanity check. |
 | Capabilities | All four models: image input, structured outputs, 1.05M context, 128K output, Batch. **No video input**, so videos are cut into frames with ffmpeg. Use the Responses API throughout (terra's tool calling needs it). |
-| Missing scope cap | **RULES.md #28 (Option A).** Eligible scope without `max_spend_usd`: the ad limit applies; with no ad limit, $0. User decision, 2026-12-13. Touches 80 scopes in 73 cases; changes the outcome only for the 18 scopes with no ad limit, 14 of them the single eligible scope in their case (budget left fully unallocated). **Assumption:** no sample covers it; record it in `evaluation.md`. Guard: validator `spend_without_signed_limit`. Optional: a `missing_scope_cap` config flag (default `zero`) to switch and diff. |
+| Spending room (RULES.md #28, #31a) | **User decision 2026-12-13:** room for a pair = min(scope cap if present, ad limit in force if present, room left in a shared cap stated in the question, remaining budget). An empty scope cap means no scope cap, never $0. It replaced the earlier reading ("no cap and no ad limit → $0"). Checked: 0 of 68 eligible sample scopes have an empty cap; all 80 are in graded cases; 0 of 37 sample questions state a shared cap, 18 graded ones do. No worked answer covers either, so the cases are listed in `code/evaluation/evaluation.md` under "Decisions without a worked example". Guards: validator `scope_cap_exceeded`, `ad_limit_exceeded`, `shared_cap_exceeded`. |
 | Spend safety | `max_run_usd` hard cap per run in `code/config.toml`, plus spending limits on the OpenAI account. Always run the 37 samples before a full run. |
 | Model escalation | Per stage: try the stage model, retry once on it, escalate once to `escalate_to`, then fall back to the template text. |
 | Structured-output schemas | Every field required; use Optional for nullable values; no defaults and no free-form dicts. |
@@ -35,48 +35,95 @@ The full challenge rules are in `problem_statement.md`, `README.md`, `SUBMISSION
 - `tests/test_samples.py`: **37/37** sample cases match (allocations, unallocated amount, 270 metric entries).
 - `tests/test_store_asof.py`: passes on all 537 requests and fails when the cut is broken.
 - `tests/test_output_csv.py`: checks header, 500 rows, `case_id` coverage, JSON shape, UTF-8, LF, and `unallocated_budget_usd` written as a plain number (`15`, not `15.0`; fixed in `csv_writer.py` on 2026-12-13). `--self-test` builds 18 broken copies in a temp folder and confirms each is rejected with the right message.
-- Full run: 500 valid rows, 0 validator issues.
+- Full run: 500 valid rows, 0 validator issues (last run 2026-12-13, after the spending-room change).
 - Run: `python code/main.py` · `python code/tests/test_samples.py --verbose` · `python code/tests/test_store_asof.py` · `python code/tests/test_output_csv.py [--self-test]`.
 - Code map:
-  - `code/core/`: contracts, trace, pipeline, csv_writer
+  - `code/core/`: contracts, trace, pipeline, csv_writer, `config.py`, `llm/` (v1.1)
   - `code/data/store.py`
-  - `code/skills/`: `evidence/`, `metrics_allocation/`, `compose_plan/template.py`, `validate/`
-  - `code/tests/`
+  - `code/skills/`: `evidence/` (+ `question_caps.py`), `metrics_allocation/`, `compose_plan/template.py`, `validate/`, `parse_request/` (v1.1, not wired in yet)
+  - `code/tests/`, `code/evaluation/evaluation.md` (decisions section only so far)
 
-**RULES.md: written.** 41 items: A. documented rules (1–22, with sources and guards), B. inferred rules (23–31), C. open questions (32–37), D. submission and process (38–41).
+**RULES.md: written.** 44 items: A. documented rules (1–22 plus 15a, 15b, with sources and guards), B. inferred rules (23–31 plus 31a), C. open questions (32–37), D. submission and process (38–41).
 
 **v1.1: in progress**
-- Written: `code/config.toml` (run settings, model prices, `[stages.parse]` and `[stages.compose]` on luna, effort low, escalate to astra). Nothing loads it yet.
-- **Declined by the user, not written:** `code/core/config.py`, `code/core/llm/__init__.py`, `code/core/llm/base.py` (UsageMeter, BudgetExceeded, LLMOutputError, `call_stage`) and `code/core/llm/openai_client.py`. No reason given; confirm the approach before rewriting them.
-- `code/requirements.txt` still lists only pydantic; `openai` needs adding.
+- **Model layer: done 2026-12-13, checked offline (no network, no spend).** Each file was shown to the user before writing.
+  - `code/config.toml`: run settings, model prices including cache writes, `[stages.parse]` and `[stages.compose]` on luna, effort low, escalate to astra.
+  - `code/core/config.py`: TOML + `.env` loader; checks every stage model has a price at start-up.
+  - `code/core/llm/base.py`: UsageMeter (thread-safe, reserves each call's worst case under `max_run_usd`), `call_stage` (try → retry → escalate → `None` = template), every attempt in `trace.llm_calls` with tokens (input, cached, 30m/12h writes, output), cost, ms; issues `llm_fallback`, `llm_budget_exceeded`, `usage_mismatch`.
+  - `code/core/llm/openai_client.py`: `responses.parse`, `store=False`, `prompt_cache_key`, SDK `max_retries=3`; incomplete, refusal or missing parse → `LLMOutputError` with usage. Known gap: an SDK-side parse failure loses that call's usage.
+  - `code/core/llm/__init__.py` (`make_client`, lazy openai import); `requirements.txt` adds `openai>=3.68,<4`.
+- **Parser files: written 2026-12-13, checked offline, not wired into the pipeline.** `skills/parse_request/`:
+  - `instructions.md` (rules 1–10; rule 10 = markets to book), `schema.py` (`Intent`, strict schema, `CHECKED_FIELDS`, `SHOWN_FIELDS`), `SKILL.md`.
+  - `skill.py`: `run()` → `Intent` or `None`; `check()` verifies the model's answer in Python. Failures drop the item (issues `parse_unquoted`, `parse_unknown_id`, `parse_unstated_number`, `parse_bad_date`, `parse_closed_market`). Repairs with exactly one answer are trace decisions (`parse_repaired`): case/spacing of IDs and regions; a test price or result date whose quote is off but whose numbers or date are written in the question. Closures, conditions and minimum outcomes are drop-only.
+  - Checks: strict schema (5 objects, all fields required, no extras); 22/22 made-up-Intent and fake-client checks on c04, c121, c88.
+- **Shared caps and spending room: done 2026-12-13.** `skills/evidence/question_caps.py` reads the shared cap from the question in Python; `allocate()` uses the room formula; validator `shared_cap_exceeded`. Full run vs the previous output: 30 cases changed: 9 shared-cap overspends fixed ($15 each now unallocated), 16 of 18 no-cap/no-limit cases now funded ($1,940 moved), and 5 cases with one uncapped scope where only the weaker ad has a signed limit (c70, c74, c348, c422, c634; user kept the formula).
+- **Spec for v1.1 (user, 2026-12-13).** Pass checks: every JSON cell parses and matches the format; the parsed intent (open/closed scopes, test prices, deadline) is correct on the 37 samples; traces record token counts. Config stays TOML (not YAML). Intent answer key: `code/tests/gold_intents.json` + `code/tests/test_intent.py`, the user reviews the 37 entries.
 
 ## 3. Next steps
 
-1. ~~Fix RULES.md~~ **done 2026-12-13:** rule 3 reworded (c01 `secondary-report_04` pending and cited, `_05` cut), new rules 15a (analyzed findings) and 15b (proposed `decision_rule`), assumption note on rule 28. New rules are numbered 15a/15b so existing references stay valid.
-2. Finish v1.1:
-   - **Model layer:** `core/config.py` (TOML + `.env` loader), `core/llm/base.py`, `core/llm/openai_client.py`. Every call is recorded in `trace.llm_calls` with model, tokens (including cached), cost, ms and attempt.
-   - **Parser** (`skills/parse_request/`: SKILL.md + skill.py) produces an `Intent`: summary, closed_regions, excluded_ad_ids, min_confirmed_outcomes, test_pricing (per-arm, fees, minimum per arm, result date), wants, unsupported_constraints. Implements RULES.md #31.
-   - **Apply the Intent** in metrics and allocation (closed regions, excluded ads, minimum outcomes), without changing the 37/37 sample results.
-   - **`skills/metrics_allocation/calculations.py`:** what-ifs computed in Python. Rate with one more event, maximum tolerable events, percentage-point gap, outcomes per $100, net value per $, cost per outcome if one outcome is reversed, funnel share, CTA clicks per 100 playbacks, test cost (RULES.md #16–17).
-   - **Model Composer** (`skills/compose_plan/skill.py`): creative recommendations, proposed tests, analyzed findings, extra refs and rationale, merged with the template's numbers. Follows RULES.md #14–20. Any ref ID not found in the evidence is dropped. Falls back to the template on failure.
-   - **Runner:** ThreadPoolExecutor; `--no-llm`, `--cases` and `--limit` flags; per-model usage in the run manifest; `test_samples.py --llm`.
-   - **First paid run:** the 37 samples on luna (under $0.10; the user agreed).
-   - **Done when:** 37/37 still pass, `test_output_csv.py` passes on the full run, and the 500-row diff against v1.0 changes only cases the Intent explains.
-3. v1.2:
+**Lessons from 2026-12-13 that shape the rest of v1.1**
+- **Question text does move money.** The first scan said it didn't, because it only looked for twists we already knew. A scan of sentence patterns found the shared cap (18 graded questions, 9 overspent). The 500 questions are built from templates: 625 sentence patterns, 75 of them in 5+ questions, and 389 questions use at least one of those. Reviewing patterns, not single questions, is how to find the rest.
+- **Rulings belong in `instructions.md`, not only in the answer key.** A ruling the model never sees overfits the 45 gold cases.
+- **On a cap, dropping is the unsafe direction.** A dropped closure or minimum leaves spend as Python set it. A dropped cap allows overspending. Caps are read in Python first, with the model as a second opinion.
+- **Counted, not assumed.** Coverage claims ("no sample has X") are checked against the data and written down with the counts.
+
+**v1.1 workflow, in order.** Each step is shown to the user before writing, ends with its check, and is logged. Status: ✅ done · ▶ next · ☐ to do.
+
+1. ✅ RULES.md fixes: rule 3, new 15a/15b, then #28 (spending room) and #31a (shared caps).
+2. ✅ Model layer (`core/config.py`, `core/llm/`), checked offline.
+3. ✅ Parser files (`schema.py`, `skill.py`, `SKILL.md`, `instructions.md` rules 1–10), checked offline 22/22.
+4. ✅ Shared caps read in Python, spending-room formula, validator `shared_cap_exceeded`. Full run: 0 issues, 30 cases changed, all explained.
+5. ▶ **Template review ($0).** Tag each of the 75 repeated sentence patterns as *no effect*, *text only* or *moves money*. Show the table first.
+   - Patterns already seen: "Use delivery_# as the reference extract" (57), "Require at least # confirmed outcomes" (40), "Account note: Use the available room in each approved market…" (34), "The shared cap…" (18, done).
+   - For each *moves money* pattern: a Python reader where the wording is fixed, and a validator check that reads the question, so all 500 are checked at no cost.
+   - **Check:** 37/37 still pass; full-run diff shows only cases the new checks explain.
+6. ☐ **Parser rules, generalized.** Proposed and waiting for the user:
+   - rule 10 rewritten: a region counts only if named with a booking verb; short forms of exactly one listed region count; regions named as blockers, background or accounting are left out; if no region is named, `[]`.
+   - rule 4: list every scope in a closed region.
+   - rule 5: "required/minimum/at least" → `min_media_per_arm_usd`; "costs/reserve at" → `media_per_arm_usd`.
+   - Also decide whether the Intent gets a `shared_caps` field as a second opinion to the Python reader (lower cap wins on disagreement).
+7. ☐ **Answer key.** `code/tests/gold_intents.json`:
+   - The 37 samples plus the 8 graded (c121, c91, c88, c433, c55, c513, c209, c43), plus one or two cases per template from step 5. These replace the random holdout.
+   - Every expected value follows from a written rule, with no per-case rulings.
+   - Then `code/tests/test_intent.py`: it fails on `CHECKED_FIELDS` and shows `SHOWN_FIELDS`.
+8. ☐ **First paid run of the Parser** (luna; about $0.10 for 45–60 cases).
+   - `test_intent.py --live` saves the Intents to a cache, so reruns are free.
+   - Fix the prompt, then repeat.
+   - **Check:** the checked fields are correct, or each miss is explained.
+   - Count the drops and repairs to decide whether retry-with-feedback is worth adding.
+9. ☐ **Apply the Intent** in metrics and allocation, wired into `pipeline.py`.
+   - A closed market becomes a $0 scope cap.
+   - A closed dealer or ad becomes a $0 ad limit.
+   - A minimum number of outcomes blocks funding.
+   - This is a safeguard only: all 4 sample closures are already in the data (c04, c19, c23 as $0 caps; c35 as `ad-limit_07`), and no graded request has a real closure. c209 ("nearly out of demo slots") and c513 ("If the placement is blocked") must close nothing.
+   - **Check:** 37/37; diff explained.
+10. ☐ **`skills/metrics_allocation/calculations.py`.** What-ifs in Python:
+    - rate with one more event, maximum tolerable events, percentage-point gap
+    - outcomes per $100, net value per $
+    - cost per outcome if one outcome is reversed
+    - funnel share, CTA clicks per 100 playbacks
+    - test cost and timing (RULES.md #16–17)
+11. ☐ **Model Composer** (`skills/compose_plan/skill.py`): creative recommendations, proposed tests, analyzed findings, extra refs and rationale, merged with the template's numbers (RULES.md #14–20). Ref IDs not in the evidence are dropped; on failure it falls back to the template.
+12. ☐ **Runner:** ThreadPoolExecutor; `--no-llm`, `--cases` and `--limit` flags; per-model usage in the run manifest; `test_samples.py --llm`. **Check:** `--no-llm` output is byte-identical to the current `output.csv`.
+13. ☐ **Full run** (estimated $1–2, under the `max_run_usd` $5 cap).
+    - **Done when:** 37/37 pass, `test_output_csv.py` passes, validator 0 issues, and the 500-row diff changes only cases the Intent explains.
+**v1.2 (first submission), after v1.1:**
    - Creative Inspector (frames → tags with timestamps, cached) for RULES.md #18–19.
-   - Evaluator (`code/evaluation/main.py` → `evaluation.md`): one verdict per case on evidence, reasoning and decision, using the RULES.md guards; lists rule #28 cases as an assumption.
+   - Evaluator (`code/evaluation/main.py` → `evaluation.md`): one verdict per case on evidence, reasoning and decision, using the RULES.md guards. It must keep, or regenerate, the "Decisions without a worked example" section (5 + 18 + 80 cases from #28 and #31a).
    - `usage_report.md` generated from the traces.
    - README.
    - Packaging per `SUBMISSION.md` (RULES.md #38–41).
-4. Optional refactor offered earlier: a `@traced_stage` decorator instead of the `trace.stage()` context manager.
+
+**Optional:** refactor offered earlier: a `@traced_stage` decorator instead of the `trace.stage()` context manager.
 
 ## 4. Open questions and known gaps
 
 Open rule questions are tracked in **RULES.md §C (#32–37)**: net value without outcome value, `remaining_capacity` → dollars, `max_confirmed_outcomes` ranking, pooling deliveries, comparable peer windows, `measurement_definition` mismatches.
 
 Gaps not covered there:
-- **Conditions written only in the question** (RULES.md #31: closed markets, "require ≥8 confirmed outcomes", "Account note…") are ignored until the v1.1 Parser, so some scored allocations are likely wrong now.
+- **Conditions written only in the question** (RULES.md #31: closed markets, "require ≥8 confirmed outcomes", "Account note…") are ignored until the v1.1 Parser is wired in (step 9). Shared caps are already handled in Python (#31a). For closures this costs nothing today: every sample closure is already in the data as a $0 scope cap or $0 ad limit, and no graded request has a real closure (checked 2026-12-13). The other 74 repeated sentence patterns are not reviewed yet (step 5).
 - **Peer ads:** only those that ran in the case's own scopes are found. How peer-only scopes (`case_id` null, 45 scopes) link to a case is unresolved.
 - **Also unconfirmed:** estimating `fits_deadline`; when to use `partial_window` and `projected`; whole-dollar rounding, JSON entry order, tie-breaking.
 - **Template text:** the text fields are templates, and `creative_recommendations` is always `[]` until v1.1 and v1.2.
-- **Not started:** the evaluator, `usage_report.md` and the README (`code/evaluation/` holds empty starter files).
+- **Not started:** the evaluator, `usage_report.md` and the README. `code/evaluation/evaluation.md` holds only the "Decisions without a worked example" section; `main.py` and `usage_report.md` are empty starters.
+- **Five cases decided by formula, intent unknown:** c70, c74, c348, c422, c634. Each has one uncapped scope where only the weaker ad has a signed limit at about half the budget; the better ad now takes the whole budget. Listed in `evaluation.md`.
