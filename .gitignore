@@ -8,3 +8,7 @@ agent-trace.zip
 output.csv
 submission-stage/
 __pycache__/
+# Claude Code log-hook state
+.claude/hooks/.state/
+.claude/settings.local.json
+*.json
