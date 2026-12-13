@@ -14,6 +14,12 @@ class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class NewCreative(_Strict):
+    scene: str = Field(description="What the new creative shows, opening first.")
+    copy_text: str = Field(description="The words of the new copy, claims only the brief or the ad supports.")
+    cta: str = Field(description="The call to action.")
+
+
 class CreativeRec(_Strict):
     ad_variant_id: Optional[str] = Field(description="A campaign ad from the ads list; null for a new idea with no base ad.")
     element: str = Field(description="The part of the ad to change or keep, e.g. 'video opening', 'second sentence of the copy'.")
@@ -22,6 +28,7 @@ class CreativeRec(_Strict):
     segment_id: Optional[str] = Field(description="video_segment only: the segment_id from video_segments that the change rests on.")
     copy_line: Optional[str] = Field(description="copy_line only: the exact words from that ad's copy.")
     image_detail: Optional[str] = Field(description="image_detail only: one of that ad's image details, copied exactly.")
+    new_creative: Optional[NewCreative] = Field(description="A new creative (a new ad, or a new version written from scratch): its scene, copy and CTA. null for a change to one element of an existing ad.")
     reason: Optional[str] = Field(description="Why, citing the evidence; null if the change explains itself.")
 
 

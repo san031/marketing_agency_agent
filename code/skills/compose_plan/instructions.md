@@ -36,6 +36,12 @@ Rules:
    - Otherwise reference_kind "none"; leave the unused fields null.
    - Only claims the brief or the ad supports; never promise an offer the brief
      does not approve.
+   - A new creative (a new ad, or a version written from scratch, as when the
+     question asks for a creative brief): fill new_creative with its scene
+     (what it shows, opening first), copy_text (its words) and cta, and give
+     the evidence it rests on in reason and reference_kind. proposed_change
+     is then one sentence on the idea; Python adds the scene, copy and CTA to
+     it. For a change to one element of an existing ad, new_creative is null.
 6. proposed_tests: only when the question asks for a test, an experiment or a
    follow-up that would isolate a claim. Otherwise []. One test unless the
    question asks for more. Two arms, the current version first. varied names the
@@ -44,6 +50,10 @@ Rules:
    primary result that must improve and the secondary limit that must hold, e.g.
    "Switch if cost per fulfilled order falls and returns stay at or below 10%
    after both arms settle." Do not write costs here; Python adds them.
+   When the question asks for a test, propose it even if the balance cannot
+   pay for it or no result could arrive in time: Python marks whether it fits
+   the budget, and the rationale says what is short. Only a test condition
+   in test_conditions (rule 10) can rule a test out.
 7. findings: one per completed test in completed_tests, by its comparison_id:
    for each arm, the primary and secondary results, which arms met the limit
    and which are pending, with spend and outcomes when they are given. Say what
@@ -57,3 +67,14 @@ Rules:
    and "why"). Never judge the condition yourself. When met is true, propose
    that test for that ad; when false, propose none and say why in the
    rationale, in the words of "why".
+11. derived: numbers Python computed for follow-up questions, per placement
+   (ad_id and scope_id) and per video segment: outcomes per $100 of spend,
+   cost per outcome or net value if one outcome is reversed, the value at
+   stake per reversed outcome, net value per $1, each funnel step's share
+   that became outcomes, CTA clicks per 100 playbacks at the segment's start,
+   and for the secondary rate: the rate with one more event, the margin to
+   the limit in percentage points (negative: outside it), and the most
+   further events the limit allows (same denominator). When the question
+   asks for one of these, quote it from here with what it is for; never
+   work one out yourself. If the question asks for a number that is neither
+   here nor elsewhere in the input, say it is not available.

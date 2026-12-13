@@ -15,8 +15,19 @@ Checks (each drop is a trace issue with its code):
   compose_bad_reference    a segment not of that ad, a copy line not in that
                            ad's copy, or an image detail not among that ad's
                            saved details -> the recommendation is dropped
+  compose_brief_incomplete a new creative with an empty scene, copy or CTA
+                           (RULES.md #19) -> the recommendation is dropped
+  compose_brief_missing    the question asks for a new creative and no
+                           recommendation carries one (logged, nothing invented)
+  compose_test_missing     the question asks for a test and none is proposed,
+                           when no test condition rules it out (logged,
+                           nothing invented)
 
 Python adds, never the model:
+  * the follow-up numbers in derived.py (per $100, per 100 playbacks, one
+    outcome reversed, rate with one more event, margin to the limit, funnel
+    shares), for every placement and segment, for the model to quote;
+  * a new creative's "Scene: … Copy: … CTA: …" text, from its three fields;
   * a recommendation's `reference` (the segment's start-end, the copy line, or
     the image detail) and `source_id`, plus an evidence ref for it;
   * a proposed test's status, null comparison_id and cost fields (RULES.md #16):
@@ -36,6 +47,7 @@ from core.config import Config
 from core.contracts import AllocationResult, CaseResult, EvidencePack, MetricsResult
 from core.llm import LLMClient, UsageMeter, call_stage
 from core.trace import CaseTrace
+from skills.compose_plan.derived import derived_facts
 from skills.compose_plan.schema import Composition
 from skills.compose_plan.template import num
 from skills.creative_inspect.skill import tags_for
@@ -48,6 +60,7 @@ INSTRUCTIONS = (Path(__file__).parent / "instructions.md").read_text(encoding="u
 CACHE_KEY = "compose-v1"   # same static prefix for every case, so it can be cached
 EPS = 1e-9
 ALWAYS_ALLOWED = {0.0, 1.0, 2.0}   # "one test", "two arms", "0 outcomes" need no source
+NOT_DROPS = {"compose_brief_missing", "compose_test_missing"}   # logged gaps, nothing removed
 
 
 # ---------------------------------------------------------------- facts
@@ -149,6 +162,7 @@ def build_input(pack: EvidencePack, metrics: MetricsResult, alloc: AllocationRes
                         "funded": any(l.ad_id == p.ad_id and l.scope_id == p.scope_id for l in alloc.lines),
                         "not_fundable_because": p.reasons}
                        for p in metrics.pairs],
+        "derived": derived_facts(pack, metrics),
         "completed_tests": tests,
         "test_cost": test_cost(intent, alloc),
         **({"test_conditions": conds} if (conds := test_conditions(intent, pack)) else {}),
@@ -209,15 +223,24 @@ def check(comp: Composition, pack: EvidencePack, row: CaseResult, model_input: s
         return bool(extra)
 
     # creative recommendations
-    recs = []
+    recs, briefs = [], 0
     for i, c in enumerate(comp.creative_recommendations):
         where = f"creative_recommendations[{i}]"
         if c.ad_variant_id is not None and c.ad_variant_id not in ads:
             trace.issue("compose_unknown_id", f"{where}: ad {c.ad_variant_id!r} is not a campaign ad; dropped")
             continue
-        if bad_numbers(where, " ".join([c.element, c.proposed_change, c.reason or ""])):
+        nc = c.new_creative
+        brief = [] if nc is None else [nc.scene, nc.copy_text, nc.cta]
+        if bad_numbers(where, " ".join([c.element, c.proposed_change, c.reason or ""] + brief)):
             continue
-        out = {"ad_variant_id": c.ad_variant_id, "element": c.element, "proposed_change": c.proposed_change}
+        change = c.proposed_change.strip()
+        if nc is not None:
+            missing = [n for n, v in zip(("scene", "copy", "CTA"), brief) if not v.strip()]
+            if missing:
+                trace.issue("compose_brief_incomplete", f"{where}: new creative without {', '.join(missing)}; dropped")
+                continue
+            change = f"{change} Scene: {nc.scene.strip()} Copy: {nc.copy_text.strip()} CTA: {nc.cta.strip()}"
+        out = {"ad_variant_id": c.ad_variant_id, "element": c.element, "proposed_change": change}
         if c.reference_kind == "video_segment":
             if c.segment_id not in segs:
                 trace.issue("compose_unknown_id", f"{where}: segment {c.segment_id!r} not in the input; dropped")
@@ -252,6 +275,7 @@ def check(comp: Composition, pack: EvidencePack, row: CaseResult, model_input: s
         if c.reason:
             out["reason"] = c.reason
         recs.append(out)
+        briefs += nc is not None
 
     # completed tests: the model may rewrite each finding; arms, varied, held_fixed stay from the data
     comparisons = [dict(x) for x in row.comparisons]
@@ -286,8 +310,27 @@ def check(comp: Composition, pack: EvidencePack, row: CaseResult, model_input: s
     if comp.rationale.strip() and not bad_numbers("rationale", comp.rationale):
         rationale = comp.rationale.strip()
 
+    if briefs == 0 and _asked(intent, "new_creative_brief"):
+        trace.issue("compose_brief_missing", "the question asks for a new creative; no recommendation carries "
+                                             "a scene, copy and CTA")
+
     return row.model_copy(update={"creative_recommendations": recs, "comparisons": comparisons,
                                   "evidence_refs": refs, "rationale": rationale})
+
+
+def _asked(intent: "Intent | None", ask: str) -> bool:
+    return intent is not None and ask in intent.asks
+
+
+def check_test_asked(row: CaseResult, intent: "Intent | None", pack: EvidencePack, trace: CaseTrace) -> None:
+    """The question asks for a test and the row proposes none: log it (Python writes no test
+    of its own here). Not when a test condition the question sets is unmet: then none is right."""
+    if not _asked(intent, "propose_test") or any(c.get("status") == "proposed" for c in row.comparisons):
+        return
+    conds = test_conditions(intent, pack)
+    if conds and not any(c["met"] for c in conds):
+        return
+    trace.issue("compose_test_missing", "the question asks for a test; none is proposed")
 
 
 def proposed_test(arms: list[str], varied: list[str], held_fixed: list[str], decision_rule: str,
@@ -394,12 +437,17 @@ def run(pack: EvidencePack, metrics: MetricsResult, alloc: AllocationResult, int
                           trace=trace, cache_key=CACHE_KEY)
         if comp is None:
             st["summary"] = {"used": "template", "reason": "model stage fell back"}
-            return apply_test_conditions(row, row.rationale, intent, pack, alloc, trace)
+            out = apply_test_conditions(row, row.rationale, intent, pack, alloc, trace)
+            check_test_asked(out, intent, pack, trace)
+            return out
         before = len(trace.issues)
         out = check(comp, pack, row, model_input, intent, alloc, trace)
         out = apply_test_conditions(out, row.rationale, intent, pack, alloc, trace)
+        check_test_asked(out, intent, pack, trace)
+        new = [i["code"] for i in trace.issues[before:]]
         st["summary"] = {"rationale": "model" if out.rationale != row.rationale else "template",
                          "creative_recommendations": len(out.creative_recommendations),
                          "proposed_tests": sum(c.get("status") == "proposed" for c in out.comparisons),
-                         "dropped": len(trace.issues) - before}
+                         "dropped": sum(c not in NOT_DROPS for c in new),
+                         **({"missing": [c for c in new if c in NOT_DROPS]} if set(new) & NOT_DROPS else {})}
     return out

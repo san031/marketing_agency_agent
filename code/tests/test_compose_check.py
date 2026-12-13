@@ -26,7 +26,8 @@ from core.trace import CaseTrace  # noqa: E402
 from data.store import DEFAULT_DATASET, DataStore  # noqa: E402
 from skills.compose_plan import skill as cm  # noqa: E402
 from skills.compose_plan import template  # noqa: E402
-from skills.compose_plan.schema import Composition, CreativeRec, Finding, ProposedTest, Ref  # noqa: E402
+from skills.compose_plan import derived as derive  # noqa: E402
+from skills.compose_plan.schema import Composition, CreativeRec, Finding, NewCreative, ProposedTest, Ref  # noqa: E402
 from skills.evidence import skill as evidence  # noqa: E402
 from skills.metrics_allocation import skill as ma  # noqa: E402
 from skills.parse_request.schema import Condition, Intent, ResultDeadline, TestPricing  # noqa: E402
@@ -70,7 +71,7 @@ def test(**over) -> ProposedTest:
 
 def rec(**over) -> CreativeRec:
     base = dict(ad_variant_id=None, element="copy", proposed_change="Say it plainly.", reference_kind="none",
-                segment_id=None, copy_line=None, image_detail=None, reason=None)
+                segment_id=None, copy_line=None, image_detail=None, new_creative=None, reason=None)
     base.update(over)
     return CreativeRec(**base)
 
@@ -202,8 +203,50 @@ def main() -> int:
             assert out.rationale.startswith(row.rationale)
         assert not cm.test_conditions(None, pack) and cm.apply_test_conditions(row, row.rationale, None, pack, a, tr) == row
 
+    # derived follow-up numbers: the worked answers' own figures
+    def derived(cid):
+        pack, m, *_ = setup(cid, None)
+        return derive.derived_facts(pack, m)
+    d05 = derived("case_05")["placements"]
+    assert {41.51, 28.57} <= {p.get("outcomes_per_100_usd") for p in d05}, d05             # case_05 rationale
+    d34 = derived("case_34")["video_segments"]
+    assert {5.28, 0.71} <= {s["cta_clicks_per_100_playbacks"] for s in d34}, d34          # case_34 rationale
+    d27 = derived("case_27")["placements"]
+    assert 42 in {p.get("value_at_stake_per_reversed_outcome") for p in d27}, d27          # case_27 rationale
+    _, _, _, _, inp = setup("case_05", None)
+    assert '"outcomes_per_100_usd": 41.51' in inp                                         # given to the model
+    _, out, issues = run_check("case_05", comp(rationale="West Midlands brought 41.51 claims per $100."))
+    assert out.rationale.startswith("West Midlands") and "compose_unbacked_number" not in issues, issues
+
+    # new creative: scene, copy and CTA all present -> kept with the three parts; one empty -> dropped
+    full = NewCreative(scene="A barista hands over the cup.", copy_text="Order ahead.", cta="Order now")
+    _, out, issues = run_check("case_01", comp(creative_recommendations=[
+        rec(element="new creative", proposed_change="A pickup-first video.", new_creative=full),
+        rec(element="new creative", new_creative=NewCreative(scene="A cup.", copy_text="Order ahead.", cta=" "))]))
+    assert len(out.creative_recommendations) == 1, out.creative_recommendations
+    assert out.creative_recommendations[0]["proposed_change"] == (
+        "A pickup-first video. Scene: A barista hands over the cup. Copy: Order ahead. CTA: Order now")
+    assert "compose_brief_incomplete" in issues, issues
+    brief_it = intent_for("case_01", asks=["allocate", "new_creative_brief"])
+    _, _, issues = run_check("case_01", comp(creative_recommendations=[rec()]), brief_it)
+    assert "compose_brief_missing" in issues, issues
+    _, _, issues = run_check("case_01", comp(creative_recommendations=[rec(new_creative=full)]), brief_it)
+    assert "compose_brief_missing" not in issues, issues
+
+    # a test asked for and not proposed: logged, nothing written by Python
+    pack, m, a, row, _ = setup("case_637", intent_for("case_637"))
+    test_it = intent_for("case_637", asks=["allocate", "propose_test"])
+    bare = row.model_copy(update={"comparisons": [c for c in row.comparisons if c.get("status") != "proposed"]})
+    tr = CaseTrace("case_637")
+    cm.check_test_asked(bare, test_it, pack, tr)
+    assert [i["code"] for i in tr.issues] == ["compose_test_missing"], tr.issues
+    tr = CaseTrace("case_637")
+    cm.check_test_asked(bare, intent_for("case_637", asks=["allocate"]), pack, tr)
+    assert not tr.issues, tr.issues
+
     print("PASS: composer schema strict, test cost on case_636/637, numbers, IDs, references, findings, "
-          "extra refs, fits_deadline, image details, test conditions (case_55 met, case_232 unmet)")
+          "extra refs, fits_deadline, image details, test conditions (case_55 met, case_232 unmet), "
+          "derived numbers (case_05, 27, 34), new-creative brief, test asked but missing")
     return 0
 
 
